@@ -1,23 +1,12 @@
 :root {
-  --paper: #F9F7F2;
-  --surface: #FFFCF7;
-  --ink: #2F322C;
-  --muted: #716F69;
-  --line: #E2D9CC;
+  color-scheme: dark;
+  --paper: #090809;
+  --surface: #141113;
+  --ink: #ECE6DA;
+  --muted: #9A948C;
+  --line: #2A2729;
   --accent: #8B2B49;
-  --accent-text: #8B2B49;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #242427;
-    --surface: #2C2C30;
-    --ink: #F0E8DB;
-    --muted: #B8B0A7;
-    --line: #3E3D42;
-    --accent: #8B2B49;
-    --accent-text: #DC90A2;
-  }
+  --accent-text: #DC90A2;
 }
 
 * { box-sizing: border-box; }
@@ -57,7 +46,8 @@ nav .brand {
   font-size: 12px;
 }
 
-nav .brand img { width: 28px; height: 28px; border-radius: 7px; }
+nav .brand img { display: none; }
+nav .brand::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
 
 nav a { color: var(--muted); text-decoration: none; }
 nav a:hover, nav a[aria-current] { color: var(--ink); }
@@ -137,3 +127,6 @@ footer {
 }
 
 footer a { color: var(--muted); }
+
+nav a { white-space: nowrap; }
+@media (max-width: 420px) { nav { gap: 16px; } }
