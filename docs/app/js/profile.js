@@ -92,6 +92,6 @@ export function Profile({ onClose }) {
           actions: [{ title: "Erase and start over", destructive: true, run: resetAll }] })}>Erase all data</button>
       </div>
       <p class="caption">Your history is stored in this browser on this device only. Export it to keep a copy or move it.</p>
-      <p class="caption"><a href="about.html">About NAGISEN</a> · <a href="privacy.html">Privacy</a> · <a href="support.html">Support</a></p>
+      <p class="caption"><a href="../">About NAGISEN</a> · <a href="../privacy.html">Privacy</a> · <a href="../support.html">Support</a></p>
     <//>`;
 }
