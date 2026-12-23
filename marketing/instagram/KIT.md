@@ -87,10 +87,10 @@ Every post has a 1080×1920 version in `out/` (`NN-story.jpg`). The monogram is 
 
 ## The reel
 
-`out/reel.mp4`: 30 seconds, 1080×1920, a whispered voice over the app's own music. Cover: `out/reel-cover.jpg`.
-It ends on "Until morning" so it plays straight back into its first line, "at five in the morning".
+`out/seed.mp4`: 30 seconds, 1080×1920, fully drawn in code, no photos. Cover: `out/seed-cover.jpg`.
+A traveller plants a seed and sees nothing for days. The other lights go out, but the roots are already growing. The traveller keeps coming back, and on day 100 the tree blooms.
 
-- **Caption:** *Nobody claps for you at five in the morning.*, then the usual quiet line. Hashtags in the first comment.
+- **Caption:** *Nothing happens. Until it does.*, then the usual quiet line. Hashtags in the first comment.
 - **AI label:** the voice is synthetic, so turn on *AI label* in the post's advanced settings.
 - **To change it:** edit the lines at the top of `reel.py`; the steps to run it are in the same place.
 
