@@ -1,13 +1,15 @@
-"""Renders the 30-second NAGISEN reel: a traveller plants a seed, sees nothing for days, keeps coming back, and it blooms.
-Everything is drawn in code; the voice, music and picture end up in out/seed.mp4.
+"""Renders the 30-second NAGISEN reel: a traveller plants a seed, sees nothing for days and
+gives up. Kuro, the cat from the app, stays. The traveller comes back, again and again, and it blooms.
+Everything is drawn in code; the voice, music and picture end up in out/bloom.mp4.
 
     python3 reel.py voice DIR     # speaks the lines; DIR holds kokoro-v1.0.onnx and voices-v1.0.bin
     python3 reel.py               # mixes the sound and renders the film
-    python3 reel.py 3.2 14 27     # only these moments, as out/seed-00.0.jpg
+    python3 reel.py 3.2 14 27     # only these moments, as out/bloom-00.0.jpg
 
 Needs ffmpeg and: pip install kokoro-onnx soundfile numpy scipy pillow skia-python
 """
 import math
+import re
 import subprocess
 import sys
 from functools import lru_cache
@@ -79,7 +81,8 @@ def filtered(x, low, high, order=2):
 
 
 def sounds(n, starts):
-    """Rain on day ten, a heartbeat under the ground, wind, and bells when it blooms."""
+    """Rain, footsteps walking away, a heartbeat under the ground, and a chord that rises, holds its breath and opens."""
+    m = moments()
     rng = np.random.default_rng(3)
     t = np.arange(n) / RATE
     out = np.zeros((n, 2))
@@ -111,10 +114,21 @@ def sounds(n, starts):
         beat += 1.05
     for i in range(LIGHTS):  # each light that goes out, very soft
         add(light_out(i), np.sin(2 * np.pi * (880 - 12 * i) * s) * np.exp(-s * 16), 0.012, 0.2 + 0.6 * (i % 5) / 4)
+    step = m["leave"]
+    while step < m["alone"]:
+        add(step, thud, 0.05, 0.5 - 0.4 * (step - m["leave"]) / (m["alone"] - m["leave"]))
+        step += 0.42
+    rise = ease((t - m["back"]) / (m["bud"] - m["back"])) ** 2 * (1 - ease((t - m["bud"] + 0.15) / 0.35))
+    release = ease((t - m["bloom"]) / 0.12) * (0.35 + 0.65 * np.exp(-np.clip(t - m["bloom"], 0, None) * 0.28))
+    for side in range(2):
+        chord = sum(np.sin(2 * np.pi * 440 * 2 ** ((note - 69) / 12) * (1 + 0.0015 * d) * t + d + side) / (1 + 0.25 * k)
+                    for k, note in enumerate((50, 57, 62, 66, 69, 74)) for d in (-1, 1))
+        out[:, side] += 0.020 * chord * (1.9 * rise + 1.7 * release)
+    add(m["bloom"], np.sin(2 * np.pi * (44 * s + 14 * (1 - np.exp(-s * 9)))) * np.exp(-s * 2.2), 0.30)
     for i, note in enumerate((74, 78, 81, 83, 86, 90, 93)):  # D major, the music's key
         f = 440 * 2 ** ((note - 69) / 12)
         ring = sum(a * np.sin(2 * np.pi * f * m * s) * np.exp(-s * d) for m, a, d in ((1, 1, 1.5), (2.76, 0.25, 3.5), (5.4, 0.08, 7)))
-        add(starts[6] + 0.05 + i * 0.13, ring, 0.030, 0.25 + 0.5 * (i % 2))
+        add(m["bloom"] + i * 0.11, ring, 0.040, 0.25 + 0.5 * (i % 2))
     return out
 
 
@@ -146,10 +160,20 @@ def mix():
     env = sosfilt(butter(1, 1.6, "low", fs=RATE, output="sos"), (np.abs(dry) > 0.01).astype(float))
     t = np.arange(n) / RATE
     under = ease((t - starts[3] + 0.6) / 1.0) * (1 - ease((t - starts[4] + 0.5) / 1.0))
-    level = (1 - 0.40 * np.clip(env, 0, 1)) * (1 - 0.55 * under) * (1 + 0.75 * ease((t - starts[6]) / 1.2))
+    m = moments()
+    build = 0.75 + 0.75 * ease((t - m["back"]) / (m["bud"] - m["back"])) + 0.70 * ease((t - m["bloom"]) / 0.25)
+    held = 1 - 0.92 * ease((t - m["bud"] + 0.25) / 0.3) * (1 - ease((t - m["bloom"] + 0.05) / 0.15))
+    level = (1 - 0.40 * np.clip(env, 0, 1)) * (1 - 0.55 * under) * build * held
     edges = np.clip(t / 0.15, 0, 1) * np.clip((SECONDS - t) / 0.6, 0, 1)
     out = (speech + music * level[:, None] + sounds(n, starts)) * edges[:, None]
-    sf.write(OUT / "seed-mix.wav", out / max(1, np.abs(out).max() / 0.95), RATE)
+    sf.write(OUT / "bloom-mix.wav", out / max(1, np.abs(out).max() / 0.95), RATE)
+
+
+def gain():
+    """One fixed gain to reach -14 LUFS, so the quiet parts stay quiet and the bloom stays big."""
+    log = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", OUT / "bloom-mix.wav", "-af", "ebur128", "-f", "null", "-"],
+                         capture_output=True, text=True, check=True).stderr
+    return -14 - float(re.findall(r"I:\s+(-[\d.]+) LUFS", log)[-1])
 
 
 # ---------------------------------------------------------------- the world
@@ -317,19 +341,68 @@ def blossoms():
 
 
 @lru_cache
+def petal():
+    path = skia.Path()
+    path.moveTo(0, 0)
+    path.cubicTo(-0.62, -0.35, -0.50, -1.02, -0.10, -1.0)
+    path.lineTo(0, -0.86)
+    path.lineTo(0.10, -1.0)
+    path.cubicTo(0.50, -1.02, 0.62, -0.35, 0, 0)
+    return path
+
+
+@lru_cache
 def flower():
     path = skia.Path()
     for k in range(5):
-        a = k * 2 * math.pi / 5
-        petal = skia.Path()
-        petal.moveTo(0, 0)
-        petal.cubicTo(-0.62, -0.35, -0.50, -1.02, -0.10, -1.0)
-        petal.lineTo(0, -0.86)
-        petal.lineTo(0.10, -1.0)
-        petal.cubicTo(0.50, -1.02, 0.62, -0.35, 0, 0)
-        petal.transform(skia.Matrix().setRotate(math.degrees(a)))
-        path.addPath(petal)
+        path.addPath(petal(), skia.Matrix().setRotate(72 * k))
     return path
+
+
+def draw_first_flower(canvas, t, sky):
+    """Close on a single branch: one bud opens."""
+    m = moments()
+    canvas.drawPaint(shaded(0, H, [sky[0], sky[1], sky[2]], [0, 0.45, 1]))
+    push = 1 + 0.07 * (t - m["bud"])
+    canvas.save()
+    canvas.translate(CX, 900)
+    canvas.scale(push, push)
+    canvas.translate(-CX, -900)
+    canvas.drawCircle(610, 1010, 400, paint((190, 54, 82), 0.9, blur=46))
+    for a, b, c in np.random.default_rng(21).random((26, 3)):  # the rest of the tree, out of focus
+        canvas.drawCircle(a * 1200 - 60, 560 + b * 1100, 24 + 46 * c, paint(lerp(np.array((96, 32, 54)), np.array(ROSE), c), 0.26, blur=16))
+    for width, colour, dy in ((44, (27, 13, 20), 0), (7, (150, 62, 78), -15)):
+        branch = skia.Path()
+        branch.moveTo(-60, 1390 + dy)
+        branch.cubicTo(200, 1250 + dy, 330, 1000 + dy, 560, 960 + dy)
+        branch.cubicTo(760, 925 + dy, 900, 800 + dy, 1160, 760 + dy)
+        canvas.drawPath(branch, paint(colour, 1, width))
+    for x, y, turn, size, late in ((250, 1090, -38, 105, 0.42), (840, 800, 24, 120, 0.30), (545, 900, -6, 265, 0.0)):
+        p = float(ease((t - m["bud"] - 0.22 - late) / 0.95))
+        sway = 1.5 * math.sin(t * 2 + x)
+        canvas.save()
+        canvas.translate(x, y)
+        canvas.rotate(turn + sway - 26 * (1 - p))
+        for k in (2, 3, 1, 4, 0):
+            # A bud holds its petals up and together; opening lets them fall outward.
+            spread = 72 * ((k + 2) % 5 - 2) * (0.10 + 0.90 * p)
+            canvas.save()
+            canvas.rotate(spread)
+            canvas.scale(size * (0.42 + 0.58 * p), size * (0.50 + 0.50 * p))
+            canvas.drawPath(petal(), paint((70, 18, 38), 0.45, blur=0.05))
+            canvas.drawPath(petal(), skia.Paint(AntiAlias=True, Dither=True, Shader=skia.GradientShader.MakeRadial(
+                (0, 0), 1.0, [rgb((176, 44, 82)), rgb((226, 120, 148)), rgb((250, 212, 218))], [0, 0.38, 1])))
+            for vein in (-0.16, 0, 0.16):
+                canvas.drawLine(vein * 0.3, -0.22, vein, -0.72, paint((196, 80, 112), 0.35, 0.009))
+            canvas.restore()
+        for k in range(16):
+            a, long = k * 2 * math.pi / 16 + 0.2, size * p * (0.27 + 0.09 * (k * 7 % 5) / 4)
+            if p > 0.35:
+                canvas.drawLine(0, 0, math.cos(a) * long, math.sin(a) * long, paint((252, 214, 206), 0.8, size * 0.010))
+                canvas.drawCircle(math.cos(a) * long, math.sin(a) * long, size * 0.024, paint((255, 206, 140)))
+        canvas.drawCircle(0, 0, size * 0.07, paint((140, 30, 62)))
+        canvas.restore()
+    canvas.restore()
 
 
 def draw_blossoms(canvas, g, scale, ox, oy, wind):
@@ -453,38 +526,153 @@ def traveller(canvas, x, t, alpha=1.0, walk=0.0, lean=0.0, scale=1.3, light=1.0,
         canvas.drawRoundRect(cup, 4, 4, paint((66, 40, 44)))
         for a, b, c in rng.random((16, 3)):
             u = (a + t * 1.9) % 1
-            canvas.drawLine(62 + 34 * u + 5 * b, -60 + 100 * u * u, 63 + 35 * u + 5 * b, -53 + 100 * u * u + 4, paint((196, 176, 196), 0.75 * pour, 2.2))
+            canvas.drawLine(62 + 34 * u + 5 * b, -60 + 78 * u * u, 63 + 35 * u + 5 * b, -52 + 78 * u * u, paint((196, 176, 196), 0.75 * pour, 2.2))
     canvas.restore()
+
+
+# -- Kuro: the calico from the app, white with orange patches and one black ear
+
+def kuro(canvas, x, t, ambient, dark, walk=0.0, facing=1, look=0.0, scale=1.25):
+    def tone(c, lift=0.0):
+        return lerp(np.array(c, float), np.array(ambient, float), dark - lift)
+    white, shadow, orange, black = tone((244, 232, 228)), tone((176, 148, 156)), tone((226, 128, 62)), tone((44, 34, 40))
+    canvas.save()
+    canvas.translate(x, soil_line(x) + 2)
+    canvas.scale(scale * facing, scale)
+    canvas.drawOval(skia.Rect.MakeLTRB(-44, -4, 34, 6), paint((6, 3, 5), 0.45, blur=4))
+    breath = 1 + 0.018 * math.sin(t * 2.2)
+    body = skia.Path()
+    tail = skia.Path()
+    if walk > 0.5:
+        step = t * 9
+        for i, (lx, phase) in enumerate(((-24, 0), (18, math.pi), (-17, math.pi), (25, 0))):
+            swing = 10 * math.sin(step + phase)
+            canvas.drawLine(lx, -30, lx + swing, -3 - 4 * max(0, math.cos(step + phase)), paint(shadow if i < 2 else white, 1, 8.5))
+        body.addOval(skia.Rect.MakeLTRB(-37, -52, 34, -20))
+        head = (38, -58 + 1.5 * math.sin(step * 2))
+        body.addOval(skia.Rect.MakeLTRB(14, -62, 42, -28))
+        tail.moveTo(-32, -42)
+        tail.cubicTo(-52, -48, -46, -74, -56 + 4 * math.sin(t * 3), -88)
+    else:
+        curl = 7 * math.sin(t * 1.4)
+        tail.moveTo(-22, -6)
+        tail.cubicTo(-46, 2, -58, -8, -56 - curl * 0.4, -26 - curl)
+        body.moveTo(-26, 0)
+        body.cubicTo(-46, -8, -34, -42, -12, -56)
+        body.cubicTo(-2, -64, 14, -58, 17, -46)
+        body.cubicTo(21, -30, 17, -14, 22, 0)
+        body.close()
+        head = (8, -72)
+    canvas.drawPath(tail, paint(orange, 1, 9))
+    canvas.scale(1, breath)
+    canvas.drawPath(body, shaded(-64, 0, [tuple(white), tuple(white), tuple(shadow)], [0, 0.45, 1]))
+    canvas.save()
+    canvas.clipPath(body, doAntiAlias=True)
+    canvas.drawOval(skia.Rect.MakeLTRB(-50, -44, -14, -8), paint(orange))
+    canvas.drawOval(skia.Rect.MakeLTRB(-22, -66, -2, -44), paint(black))
+    canvas.restore()
+    if walk <= 0.5:
+        canvas.drawLine(11, -26, 14, -4, paint(white, 1, 10))
+        canvas.drawOval(skia.Rect.MakeLTRB(6, -8, 24, 1), paint(white))
+        haunch = skia.Path()
+        haunch.moveTo(-6, -2)
+        haunch.cubicTo(-4, -22, -18, -28, -26, -22)
+        canvas.drawPath(haunch, paint(shadow, 0.7, 2))
+    canvas.translate(*head)
+    canvas.rotate(-look)
+    for ear, colour in (((-15, -8, -14, -29, 1, -16), orange), ((3, -16, 14, -29, 16, -8), black)):
+        path = skia.Path()
+        path.moveTo(*ear[:2])
+        path.lineTo(*ear[2:4])
+        path.lineTo(*ear[4:])
+        path.close()
+        canvas.drawPath(path, paint(colour))
+        canvas.drawPath(path, paint(colour, 1, 3))
+    skull = skia.Path()
+    skull.addOval(skia.Rect.MakeLTRB(-19, -18, 19, 16))
+    skull.addOval(skia.Rect.MakeLTRB(6, -4, 24, 13))
+    canvas.drawPath(skull, paint(white))
+    canvas.save()
+    canvas.clipPath(skull, doAntiAlias=True)
+    canvas.drawOval(skia.Rect.MakeLTRB(-26, -26, 3, 0), paint(orange))
+    canvas.restore()
+    eye = skia.Path()  # closed, content
+    eye.moveTo(6, -2)
+    eye.quadTo(10, 2.5, 14, -1)
+    canvas.drawPath(eye, paint(black, 0.9, 1.7))
+    canvas.drawOval(skia.Rect.MakeLTRB(21, 1, 25, 4.5), paint(tone((222, 120, 132))))
+    canvas.restore()
+
+
+def draw_sprout(canvas, t, p, fade):
+    """The first green: two small leaves."""
+    if p <= 0 or fade <= 0:
+        return
+    x, y, tall = SPOT, soil_line(SPOT) + 3, 46 * p
+    bend = 3 * math.sin(t * 1.8)
+    stem = skia.Path()
+    stem.moveTo(x, y)
+    stem.quadTo(x - 5, y - tall * 0.6, x + bend, y - tall)
+    glow(canvas, x, y - tall, 90, (255, 190, 170), 0.30 * p * fade)
+    canvas.drawPath(stem, paint((128, 142, 96), fade, 4.5))
+    for side in (-1, 1):
+        canvas.save()
+        canvas.translate(x + bend, y - tall)
+        canvas.rotate(side * (18 + 44 * p) + bend)
+        canvas.scale(26 * p, 34 * p)
+        leaf = skia.Path()
+        leaf.moveTo(0, 0)
+        leaf.cubicTo(-0.6, -0.4, -0.4, -0.9, 0, -1)
+        leaf.cubicTo(0.4, -0.9, 0.6, -0.4, 0, 0)
+        canvas.drawPath(leaf, paint((168, 182, 118) if side > 0 else (138, 156, 100), fade))
+        canvas.drawLine(0, 0, 0, -0.8, paint((206, 212, 160), 0.6 * fade, 0.05))
+        canvas.restore()
 
 
 # ---------------------------------------------------------------- the film
 
 def moments():
     s = voice()[1]
-    return dict(rain=s[1] - 0.7, night=s[2] - 0.5, under=s[3] - 0.55, back=s[4] - 0.45, dawn=s[5] - 0.5, bloom=s[6], name=s[7] - 1.15)
+    return dict(rain=s[1] - 0.7, ten=s[1] - 0.4, night=s[2] - 0.5, leave=s[2] + 0.45, alone=s[3] - 1.05, under=s[3] - 0.5,
+                back=s[4] - 0.45, seasons=s[4] + 1.3, dawn=s[5] - 0.5, bud=s[6] - 0.35, bloom=s[6] + 0.95, name=s[7] - 1.0)
 
 
-VISITS = 5
+VISITS = 4
+
+
+def camera(t, m):
+    """Hard cuts between shots, slow moves inside them. Each stop: x to centre on, screen height of the ground, zoom, how far down."""
+    shots = [
+        (0.0, (0.0, (585, 1190, 2.0, 0)), (1.7, (585, 1190, 2.2, 0))),
+        (1.7, (1.7, (540, 1190, 1.12, 0)), (3.2, (540, 1190, 1.06, 0))),
+        (m["ten"], (m["ten"], (590, 1180, 1.62, 0)), (m["night"] + 0.2, (610, 1180, 1.75, 0))),
+        (m["night"] + 0.2, (m["night"] + 0.2, (540, 1190, 1.08, 0)), (m["alone"], (540, 1190, 1.0, 0))),
+        (m["alone"], (m["alone"], (650, 1170, 2.1, 0)), (m["under"], (645, 1170, 2.0, 0)), (m["under"] + 1.5, (590, 1190, 1.0, 430)),
+         (m["back"], (590, 1190, 1.05, 450))),
+        (m["back"], (m["back"], (590, 1170, 1.95, 0)), (m["seasons"], (590, 1170, 2.15, 0))),
+        (m["seasons"], (m["seasons"], (540, 1190, 1.0, 0)), (m["dawn"], (540, 1190, 1.05, 0))),
+        (m["dawn"], (m["dawn"], (470, 1190, 1.26, 0)), (m["bud"], (500, 1190, 1.12, 0))),
+        (m["bloom"], (m["bloom"], (555, 1190, 1.10, 0)), (m["name"], (540, 1190, 1.0, 0)), (m["name"] + 1.4, (540, 1190, 1.0, -270))),
+    ]
+    return key(t, *[shot for shot in shots if shot[0] <= t][-1][1:])
 
 
 def draw(canvas, t):
     m = moments()
     s = voice()[1]
-    cycle = float(np.clip((t - m["back"]) / (m["dawn"] - m["back"]), 0, 0.99999)) * VISITS if m["back"] <= t < m["dawn"] else None
+    cycle = min(float(np.interp(t, (m["back"], m["seasons"], m["dawn"]), (0, 1, VISITS))), VISITS - 1e-4) if m["back"] <= t < m["dawn"] else None
     # Sky: top, middle, horizon.
     dusk, storm = ((20, 11, 20), (74, 26, 44), (176, 82, 88)), ((10, 9, 14), (26, 21, 31), (58, 42, 54))
     night, dawn = ((7, 7, 14), (19, 14, 27), (52, 30, 46)), ((26, 14, 28), (104, 40, 62), (226, 128, 118))
-    morning, black = ((44, 20, 38), (158, 66, 86), (246, 170, 146)), ((8, 7, 8), (9, 8, 9), (10, 8, 9))
+    morning = (44, 20, 38), (158, 66, 86), (246, 170, 146)
     sky = key(t, (1.3, dusk), (m["rain"] + 0.4, storm), (m["night"], storm), (m["night"] + 0.9, night), (m["dawn"] - 0.3, night),
-              (m["dawn"] + 1.3, dawn), (m["bloom"] + 0.8, morning), (m["name"] - 0.1, morning), (m["name"] + 1.2, black))
-    if cycle is not None:  # five quick days: each one lightens and darkens gently
+              (m["dawn"] + 1.3, dawn), (m["bloom"] + 0.8, morning))
+    if cycle is not None:  # quick days: each one lightens and darkens gently
         day = 0.5 - 0.5 * math.cos(2 * math.pi * (cycle % 1))
         sky = lerp(np.array(night, float), np.array(dusk, float), 0.15 + 0.62 * day)
-    dim = float(key(t, (m["name"] - 0.1, 1.0), (m["name"] + 1.0, 0.0)))
-
-    # Camera: down under the soil and back up, then a slow pull towards the crown.
-    down = float(key(t, (m["under"], 0.0), (m["under"] + 1.35, 390.0), (m["back"] - 0.35, 390.0), (m["back"] + 0.75, 0.0), (m["name"] - 0.4, 0.0), (m["name"] + 1.3, -420.0)))
-    zoom = float(key(t, (0.0, 1.16), (m["rain"], 1.04), (m["night"] + 1.0, 1.0), (m["back"], 1.0), (m["dawn"], 1.10), (m["bloom"] + 3.0, 0.98)))
+    if m["bud"] <= t < m["bloom"]:
+        return draw_first_flower(canvas, t, sky)
+    middle, ground, zoom, down = (float(v) for v in camera(t, m))
     pan = lambda depth: down * depth
 
     canvas.drawPaint(shaded(0, GROUND - down * 0.35, sky, [0, 0.52, 1]))
@@ -494,9 +682,13 @@ def draw(canvas, t):
             tw = 0.55 + 0.45 * math.sin(t * (1 + 2 * c) + a * 40)
             canvas.drawCircle(a * W, b * 900 - pan(0.30), 0.9 + 1.7 * c * c, paint((255, 232, 226), stars * tw * 0.75))
     canvas.save()
-    canvas.translate(CX, GROUND)
+    canvas.translate(CX, ground)
     canvas.scale(zoom, zoom)
-    canvas.translate(-CX, -GROUND)
+    canvas.translate(-middle, -GROUND)
+    far = skia.Paint()  # the distance goes out of focus in close shots
+    if zoom > 1.3:
+        far.setImageFilter(skia.ImageFilters.Blur((zoom - 1) * 5, (zoom - 1) * 5))
+    canvas.saveLayer(None, far)
 
     # The burgundy sun: sets on day one, rises behind the tree on the last.
     if t < m["rain"] + 0.4:
@@ -505,7 +697,7 @@ def draw(canvas, t):
         u = cycle % 1
         sx, sy, sr, sa = 90 + 900 * u, 1160 - 420 * math.sin(math.pi * u), 62, 0.9 * math.sin(math.pi * u) ** 0.5
     elif t >= m["dawn"]:
-        sx, sy, sr, sa = SPOT, float(key(t, (m["dawn"], 1330.0), (m["bloom"] + 2.2, 850.0))), 300, dim
+        sx, sy, sr, sa = SPOT, float(key(t, (m["dawn"], 1330.0), (m["bloom"] + 2.2, 850.0))), 300, 1.0
     else:
         sa = 0
     if sa > 0.01:
@@ -536,21 +728,20 @@ def draw(canvas, t):
                 glow(canvas, lx, ly, 46, WARM, 0.55 * on)
                 canvas.drawRoundRect(skia.Rect.MakeXYWH(lx - 4, ly - 5, 8, 10), 2, 2, paint((255, 216, 160), on))
 
+    canvas.restore()
     canvas.translate(0, -down)
 
-    # The tree. It breaks the surface on the first of the five visits, and is bare until that morning.
-    size = float(key(t, (m["back"] + 0.9, 0.0), (m["dawn"] - 0.1, 0.92), (m["bloom"], 1.0)))
-    g = float(key(t, (m["back"] + 0.8, 0.0), (m["dawn"] + 0.6, 1.0)))
+    # The tree. It takes over from the sprout after the first visit, and is bare until that morning.
+    size = float(key(t, (m["seasons"], 0.0), (m["dawn"] - 0.1, 0.92), (m["bloom"], 1.0)))
+    g = float(key(t, (m["seasons"], 0.0), (m["dawn"] + 0.6, 1.0)))
     trunk = (SPOT, soil_line(SPOT) + 8)
-    if g > 0 and dim > 0:
+    if g > 0:
         scale = (0.16 + 0.84 * size) * 1.02
-        draw_branches(canvas, tree(), g, scale, *trunk, (25, 13, 19), dim)
-        draw_branches(canvas, tree(), g, scale, trunk[0] + 4 * scale, trunk[1], (118, 48, 62), 0.45 * dim, 0.22, deepest=2)
-        opening = (t - m["bloom"] + 0.05) / 2.3
+        draw_branches(canvas, tree(), g, scale, *trunk, (25, 13, 19))
+        draw_branches(canvas, tree(), g, scale, trunk[0] + 4 * scale, trunk[1], (118, 48, 62), 0.45, 0.22, deepest=2)
+        opening = (t - m["bloom"] + 0.75) / 2.4
         if opening > 0:
-            canvas.saveLayerAlpha(None, int(255 * dim))
-            draw_blossoms(canvas, opening * 1.0, scale, *trunk, t)
-            canvas.restore()
+            draw_blossoms(canvas, opening, scale, *trunk, t)
 
     # The ground, cut open.
     earth = skia.Path()
@@ -571,12 +762,11 @@ def draw(canvas, t):
         x, y, r = a * 1300 - 110, GROUND + 50 + b * 1000, 3 + 17 * c ** 3
         if abs(x - SPOT) + abs(y - SEED[1]) > 60:
             canvas.drawOval(skia.Rect.MakeXYWH(x, y, r * 2.3, r * 1.5), paint(lerp(np.array((48, 29, 34)), np.array((74, 45, 49)), d), 0.65))
-    canvas.drawPath(earth, paint(lerp(sky[2] * 0.6, np.array((70, 34, 42)), 0.4), 0.9 * max(dim, 0.0), 3))
+    canvas.drawPath(earth, paint(lerp(sky[2] * 0.6, np.array((70, 34, 42)), 0.4), 0.9, 3))
 
     # Roots and seed.
     rg = float(key(t, (s[3] + 0.55, 0.0), (m["back"] + 0.5, 1.0)))
-    seen = max(dim, 0.0)
-    if rg > 0 and seen > 0:
+    if rg > 0:
         canvas.save()
         canvas.clipPath(earth, doAntiAlias=True)
         calm = 1 - 0.55 * float(ease((t - m["back"]) / 1.0))
@@ -597,7 +787,7 @@ def draw(canvas, t):
     else:
         sink = float(ease((t - SEED_LANDS) / 0.9))
         seed = (SPOT, lerp(soil_line(SPOT) - 6, SEED[1], sink))
-    fade = seen * (1 - 0.8 * float(ease((t - m["back"]) / 1.2)))
+    fade = (1 - 0.8 * float(ease((t - m["back"]) / 1.2)))
     if fade > 0.01:
         pulse = 0.8 + 0.2 * math.sin(t * 3.2)
         glow(canvas, *seed, 78, (232, 84, 112), 0.85 * pulse * fade)
@@ -618,29 +808,46 @@ def draw(canvas, t):
         blade = skia.Path()
         blade.moveTo(x, y)
         blade.quadTo(x + lean * 0.3, y - tall * 0.6, x + lean, y - tall)
-        canvas.drawPath(blade, paint(lerp(sky[2] * 0.22, np.array((20, 11, 15)), 0.6), max(dim, 0), 2.6))
+        canvas.drawPath(blade, paint(lerp(sky[2] * 0.22, np.array((20, 11, 15)), 0.6), 1, 2.6))
 
-    # The traveller.
-    if t < m["rain"] + 0.35:
-        gone = float(ease((t - 2.1) / 1.3))
-        traveller(canvas, 512 - 260 * gone, t, 1 - float(ease((t - m["rain"] + 0.35) / 0.5)), walk=gone * (1 - gone) * 4, lean=5 * (1 - gone))
-    elif t < m["back"] + 0.1:
-        come = float(ease((t - m["rain"] - 0.25) / 1.5))
-        traveller(canvas, lerp(180, 470, come), t, float(ease((t - m["rain"] - 0.25) / 0.4)), walk=min(1, 4 * come * (1 - come)), lean=6 * come)
+    if t >= m["back"]:
+        draw_sprout(canvas, t, float(ease((t - m["back"] - 0.45) / 1.0)), 1 - float(ease((t - m["seasons"] - 0.25) / 0.4)))
+
+    # The cat comes in the rain, and stays.
+    night_fur = float(key(t, (m["rain"], 0.38), (m["night"] + 0.9, 0.44), (m["dawn"], 0.40), (m["dawn"] + 1.2, 0.20)))
+    if m["ten"] <= t < m["dawn"]:
+        arrive = (t - m["ten"] - 0.35) / 1.5
+        kuro(canvas, lerp(960, 705, min(max(arrive, 0), 1)), t, sky[1], night_fur, walk=float(arrive < 1), facing=-1, look=6 * math.sin(t * 0.8))
+    elif t >= m["dawn"]:
+        kuro(canvas, 205, t, sky[1], night_fur, look=4 + 12 * float(ease((t - m["bloom"]) / 0.8)))
+
+    # The traveller plants, waits, gives up with the others, and comes back.
+    if t < m["ten"]:
+        gone = float(ease((t - 2.0) / 1.2))
+        traveller(canvas, 512 - 260 * gone, t, 1 - float(ease((t - m["ten"] + 0.5) / 0.4)), walk=gone * (1 - gone) * 4, lean=5 * (1 - gone))
+    elif t < m["leave"]:
+        come = float(ease((t - m["ten"]) / 1.1))
+        traveller(canvas, lerp(330, 470, come), t, walk=min(1, 4 * come * (1 - come)), lean=6 * come)
+    elif t < m["alone"]:
+        away = (t - m["leave"]) / (m["alone"] - m["leave"])
+        x = lerp(470, -190, away ** 1.25)
+        canvas.save()  # turned around
+        canvas.translate(2 * x, 0)
+        canvas.scale(-1, 1)
+        traveller(canvas, x, t, walk=min(1, away * 6), lean=7)
+        canvas.restore()
     elif cycle is not None:
-        u = cycle % 1
-        near = 410 - 14 * int(cycle)
-        there = float(ease(u / 0.16) * (1 - ease((u - 0.84) / 0.16)))
-        come = float(ease(u / 0.35))
-        traveller(canvas, near - 70 * (1 - come), t, there, walk=1 - come, lean=5 * come, pour=come if 0.3 < u < 0.86 and int(cycle) < 4 else 0)
-    elif dim > 0.01:
-        traveller(canvas, 300, t, float(ease((t - m["dawn"]) / 0.6)) * dim, seated=1.0, lean=-5, light=1 - 0.6 * float(ease((t - m["bloom"]) / 1.5)), rim=(240, 140, 130))
+        u, day = cycle % 1, int(cycle)
+        there = 1.0 if day == 0 else float(ease(u / 0.16))
+        there *= 1 - float(ease((u - 0.86) / 0.14)) if day else 1.0
+        come = float(ease(u / (0.55 if day == 0 else 0.35)))
+        x = 440 - 12 * day - (230 if day == 0 else 70) * (1 - come)
+        traveller(canvas, x, t, there, walk=min(1, 4 * come * (1 - come)), lean=5 * come, pour=float(ease((u - 0.55) / 0.12)) if day in (0, 2) and u < 0.9 else 0)
+    elif t >= m["dawn"]:
+        traveller(canvas, 325, t, seated=1.0, lean=-5, light=1 - 0.6 * float(ease((t - m["bloom"]) / 1.5)), rim=(240, 140, 130))
 
-    if dim < 1:
-        canvas.drawPaint(paint((8, 7, 8), 1 - dim))
     if t > m["bloom"]:
-        draw_petals(canvas, t, m["bloom"] + 0.5, 110, max(dim, float(1 - ease((t - m["name"] - 0.9) / 0.9))))
-    canvas.restore()
+        draw_petals(canvas, t, m["bloom"] + 0.2, 130, 1.0)
 
     # Weather over everything: rain on day ten, then rain, leaves and snow on the visits.
     rain = float(ease((t - m["rain"]) / 0.5) * (1 - ease((t - m["night"]) / 0.7)))
@@ -656,20 +863,20 @@ def draw(canvas, t):
                 canvas.rotate(t * 260 + a * 360)
                 canvas.drawOval(skia.Rect.MakeLTRB(-9, -4, 9, 4), paint((170, 78, 66), gate * 0.85))
                 canvas.restore()
-    floor = GROUND - down
     if rain > 0.01:
         for a, b, c in np.random.default_rng(15).random((210, 3)):
             y = (b * 1500 + t * (1500 + 700 * c)) % 1500 - 160
             x = a * 1300 - 60 - y * 0.10
-            if y < floor:
+            if y < soil_line(x):
                 canvas.drawLine(x, y, x - 5, y + 34 + 26 * c, paint((206, 188, 206), rain * (0.10 + 0.20 * c), 1.8))
             elif c > 0.5:
-                canvas.drawOval(skia.Rect.MakeXYWH(x - 8, soil_line(x) - down - 3, 16, 4), paint((206, 188, 206), rain * 0.22, 1.4))
+                canvas.drawOval(skia.Rect.MakeXYWH(x - 8, soil_line(x) - 3, 16, 4), paint((206, 188, 206), rain * 0.22, 1.4))
     if snow > 0.01:
         for a, b, c in np.random.default_rng(16).random((170, 3)):
             y = (b * 1400 + t * (130 + 160 * c)) % 1400 - 120
-            if y < floor:
+            if y < GROUND:
                 canvas.drawCircle((a * 1200 + 40 * math.sin(t * 1.2 + b * 9)) % 1200 - 60, y, 2 + 4.5 * c, paint((248, 232, 234), snow * (0.4 + 0.5 * c)))
+    canvas.restore()
 
 
 CX = W / 2
@@ -700,11 +907,11 @@ def mark():
     d = ImageDraw.Draw(big)
     f = font("sans", 92, "Semibold")
     total = sum(d.textlength(c, font=f) for c in "NAGISEN") + 30 * 6
-    tracked(d, (CX + 20, 860), "NAGISEN", f, 255, 30)
-    ImageDraw.Draw(small).text((CX, 985), "The art of quiet progress.", font=font("serif-italic", 50, "Regular Italic"), fill=235, anchor="mm")
-    tracked(ImageDraw.Draw(small), (CX, 1090), "COMING TO IPHONE", font("sans", 23, "Medium"), 130, 8)
+    tracked(d, (CX + 20, 400), "NAGISEN", f, 255, 30)
+    ImageDraw.Draw(small).text((CX, 525), "The art of quiet progress.", font=font("serif-italic", 50, "Regular Italic"), fill=235, anchor="mm")
+    tracked(ImageDraw.Draw(small), (CX, 615), "COMING TO IPHONE", font("sans", 25, "Medium"), 205, 8)
     as_mask = lambda m: np.asarray(m, np.float32)[..., None] / 255
-    return as_mask(big), as_mask(small), (CX + 20 - total / 2 - 44, 860.0)
+    return as_mask(big), as_mask(small), (CX + 20 - total / 2 - 44, 400.0)
 
 
 GRAIN = [np.random.default_rng(i).normal(0, 1, (H, W, 1)).astype(np.float32) for i in range(6)]
@@ -722,16 +929,16 @@ def frame(index):
         if t > m["name"]:  # one last petal settles as the dot of the name
             dx, dy = mark()[2]
             p = float(ease((t - m["name"]) / 1.5))
-            x, y = lerp(820, dx, p) + 60 * math.sin(p * 5) * (1 - p), lerp(420, dy, p)
-            glow(canvas, x, y, 90, (214, 60, 96), 0.55)
+            x, y = lerp(820, dx, p) + 60 * math.sin(p * 5) * (1 - p), lerp(760, dy, p)
+            glow(canvas, x, y, 90, (244, 120, 146), 0.6)
             canvas.save()
             canvas.translate(x, y)
             canvas.rotate(500 * (1 - p))
-            canvas.drawOval(skia.Rect.MakeLTRB(-lerp(26, 12, p), -12, lerp(26, 12, p), 12), paint(lerp(np.array(ROSE), np.array(WINE), p)))
+            canvas.drawOval(skia.Rect.MakeLTRB(-lerp(26, 12, p), -12, lerp(26, 12, p), 12), paint(ROSE))
             canvas.restore()
-        if m["back"] < t < m["bloom"]:  # the days go by
+        if m["back"] < t < m["bud"]:  # the days go by
             day = int(round(float(key(t, (m["back"], 11.0), (m["dawn"], 99.0), (m["dawn"] + 0.35, 100.0)))))
-            a = float(ease((t - m["back"] - 0.3) / 0.4) * (1 - ease((t - m["bloom"] + 0.35) / 0.35)))
+            a = float(ease((t - m["back"] - 0.3) / 0.4) * (1 - ease((t - m["bud"] + 0.35) / 0.35)))
             label = skia.Font(skia.Typeface("SF Pro"), 34)
             label.setSubpixel(True)
             text = f"Day {day}"
@@ -753,7 +960,7 @@ def frame(index):
     img += (CREAM - img) * big * float(ease((t - starts[7] + 0.35) / 0.8))
     img += (CREAM - img) * small * float(ease((t - starts[8] + 0.2) / 0.8))
     img += GRAIN[index % len(GRAIN)] * (1.7 + 0.016 * img.mean(2, keepdims=True))
-    img *= 1 - float(ease((t - SECONDS + 0.45) / 0.42))
+    img *= 1 - float(ease((t - SECONDS + 0.75) / 0.7))
     return np.clip(img, 0, 255).astype(np.uint8).tobytes()
 
 
@@ -762,10 +969,10 @@ def film():
     total = int(SECONDS * FPS)
     encode = subprocess.Popen(
         ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
-         "-i", OUT / "seed-mix.wav", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", str(RATE),
+         "-i", OUT / "bloom-mix.wav", "-af", f"volume={gain():.2f}dB,alimiter=limit=0.82:level=false", "-ar", str(RATE),
          "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,"
          "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709", "-c:v", "libx264", "-preset", "medium", "-crf", "19",
-         "-maxrate", "14M", "-bufsize", "28M", "-c:a", "aac", "-b:a", "192k", "-t", str(SECONDS), "-movflags", "+faststart", OUT / "seed.mp4"],
+         "-maxrate", "14M", "-bufsize", "28M", "-c:a", "aac", "-b:a", "192k", "-t", str(SECONDS), "-movflags", "+faststart", OUT / "bloom.mp4"],
         stdin=subprocess.PIPE)
     with Pool(5) as pool:
         for i, data in enumerate(pool.imap(frame, range(total), chunksize=4)):
@@ -775,7 +982,7 @@ def film():
     encode.stdin.close()
     if encode.wait():
         sys.exit("ffmpeg failed")
-    Image.frombytes("RGB", STORY, frame(int((moments()["bloom"] + 2.4) * FPS))).save(OUT / "seed-cover.jpg", quality=94)
+    Image.frombytes("RGB", STORY, frame(int((moments()["bloom"] + 1.5) * FPS))).save(OUT / "bloom-cover.jpg", quality=94)
 
 
 if __name__ == "__main__":
@@ -789,6 +996,6 @@ if __name__ == "__main__":
         times = [float(a) for a in args]
         with Pool(5) as pool:
             for t, data in zip(times, pool.imap(frame, [int(t * FPS) for t in times])):
-                Image.frombytes("RGB", STORY, data).save(OUT / f"seed-{t:04.1f}.jpg", quality=90)
+                Image.frombytes("RGB", STORY, data).save(OUT / f"bloom-{t:04.1f}.jpg", quality=90)
     else:
         film()

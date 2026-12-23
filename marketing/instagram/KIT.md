@@ -87,8 +87,8 @@ Every post has a 1080×1920 version in `out/` (`NN-story.jpg`). The monogram is 
 
 ## The reel
 
-`out/seed.mp4`: 30 seconds, 1080×1920, fully drawn in code, no photos. Cover: `out/seed-cover.jpg`.
-A traveller plants a seed and sees nothing for days. The other lights go out, but the roots are already growing. The traveller keeps coming back, and on day 100 the tree blooms.
+`out/bloom.mp4`: 30 seconds, 1080×1920, fully drawn in code, no photos. Cover: `out/bloom-cover.jpg`.
+A traveller plants a seed, sees nothing for days and gives up with everyone else. A cat stays. Underground the roots are already growing, so when the traveller comes back there is a sprout, and on day 100 the tree blooms.
 
 - **Caption:** *Nothing happens. Until it does.*, then the usual quiet line. Hashtags in the first comment.
 - **AI label:** the voice is synthetic, so turn on *AI label* in the post's advanced settings.
