@@ -85,6 +85,15 @@ Every post has a 1080×1920 version in `out/` (`NN-story.jpg`). The monogram is 
 - **The next day:** story 03 with a poll sticker: *Do you move before the city wakes? Yes / Not yet*.
 - **For the FAQ highlight:** a black story with this text: *iPhone only, for now. Join the list and you'll hear first.*
 
+## The reel
+
+`out/reel.mp4`: 30 seconds, 1080×1920, a whispered voice over the app's own music. Cover: `out/reel-cover.jpg`.
+It ends on "Until morning" so it plays straight back into its first line, "at five in the morning".
+
+- **Caption:** *Nobody claps for you at five in the morning.*, then the usual quiet line. Hashtags in the first comment.
+- **AI label:** the voice is synthetic, so turn on *AI label* in the post's advanced settings.
+- **To change it:** edit the lines at the top of `reel.py`; the steps to run it are in the same place.
+
 ## Schedule (4 weeks, 3 posts a week)
 
 Post Monday, Wednesday and Friday at 21:00 (Casablanca). Late evening suits the dark mood and is when people scroll.
