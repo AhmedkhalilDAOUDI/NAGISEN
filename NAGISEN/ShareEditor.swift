@@ -485,7 +485,7 @@ struct ShareCardSheet<Card: PhotoCard>: View {
 
     /// The card exactly as edited: photo, adjustments and every piece where you left it.
     private var finished: UIImage? {
-        let renderer = ImageRenderer(content: shown)
+        let renderer = ImageRenderer(content: shown.environment(\.exportsStill, true))
         renderer.scale = 3
         return renderer.uiImage
     }

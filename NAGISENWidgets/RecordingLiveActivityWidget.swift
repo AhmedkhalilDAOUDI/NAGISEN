@@ -91,7 +91,7 @@ struct RecordingLiveActivityWidget: Widget {
 
     private func stat(_ value: String, _ unit: String) -> some View {
         VStack(alignment: .trailing, spacing: 2) {
-            Text(value).font(.system(size: 22, design: .serif)).monospacedDigit()
+            Text(value).contentTransition(.numericText()).font(.system(size: 22, design: .serif)).monospacedDigit()
             Text(unit).font(.caption2).foregroundStyle(Self.muted)
         }
     }

@@ -326,6 +326,8 @@ extension ParticleRenderer {
     func travel(to section: Int, animated: Bool = true) {
         goal = Double(section)
         if !animated { (self.section, speed) = (goal, 0) }
+        // The sheet under the pages has rested since the last journey; it catches up before it shows.
+        for view in views.allObjects where view.under { view.draw(withPage: true) }
     }
 
     func add(_ view: ParticleView) {
@@ -372,7 +374,7 @@ final class ParticleView: UIView {
 
     private let form: Afterglow.Form
     /// Lies under every section, and so is only seen while one gives way to the next.
-    private let under: Bool
+    let under: Bool
     private var dark = true, still = false
     private var canvas: CAMetalLayer?
     private weak var page: UIViewController?
@@ -463,7 +465,7 @@ final class ParticleView: UIView {
         return !(sheet.layer.presentation() ?? sheet.layer).convert(sheet.bounds, to: root).insetBy(dx: -1, dy: -1).contains(seen)
     }
 
-    private func draw(withPage: Bool = false) {
+    func draw(withPage: Bool = false) {
         guard field.isActive, let canvas, let renderer = field.renderer else { return }
         canvas.presentsWithTransaction = withPage
         guard let drawable = canvas.nextDrawable(), let commands = renderer.queue.makeCommandBuffer() else { return }

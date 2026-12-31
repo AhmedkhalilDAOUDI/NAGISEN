@@ -36,11 +36,17 @@ private struct Ring: View {
     let fraction: Double
     let color: Color
     let icon: String
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
+        let filled = still ? 0 : min(max(fraction, 0), 1)
         ZStack {
+            // iOS animates a widget only from one entry to the next, so the art moves as far as the day did.
             Image(icon.isEmpty ? "GlowRing" : "GlowSurge").resizable().scaledToFit()
-                .scaleEffect(icon.isEmpty ? 1.28 : 1).blendMode(.screen).accessibilityHidden(true)
+                .scaleEffect(icon.isEmpty ? 1.28 : 1 + 0.08 * filled)
+                .rotationEffect(.degrees(icon.isEmpty ? 30 * filled : 0))
+                .animation(.smooth(duration: 1.6), value: filled)
+                .blendMode(.screen).accessibilityHidden(true)
             Circle().stroke(color.opacity(0.18), lineWidth: 2)
             Circle()
                 .trim(from: 0, to: min(max(fraction, 0), 1))
@@ -53,8 +59,10 @@ private struct Ring: View {
 
 private struct WaterWidgetView: View {
     let value: NAGISENWidgetSnapshot
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
+        let filled = still ? 0 : min(Double(value.water) / Double(max(value.waterGoal, 1)), 1)
         VStack(alignment: .leading, spacing: 9) {
             HStack {
                 Image(systemName: "drop.fill").foregroundStyle(Palette.rose)
@@ -64,6 +72,7 @@ private struct WaterWidgetView: View {
             }
             Spacer(minLength: 0)
             Text(value.water.formatted())
+                .contentTransition(.numericText(value: Double(value.water)))
                 .font(.system(size: 34, weight: .regular, design: .serif))
                 .minimumScaleFactor(0.7).lineLimit(1)
             Text("of \(value.waterGoal.formatted()) mL")
@@ -81,7 +90,11 @@ private struct WaterWidgetView: View {
         .foregroundStyle(.white)
         .containerBackground(for: .widget) {
             Palette.background.overlay(alignment: .bottom) {
-                Image("GlowSea").resizable().scaledToFill().blendMode(.screen).opacity(0.62)
+                // The sea swells with every glass.
+                Image("GlowSea").resizable().scaledToFill()
+                    .scaleEffect(1 + 0.12 * filled, anchor: .bottom)
+                    .animation(.smooth(duration: 1.6), value: filled)
+                    .blendMode(.screen).opacity(0.62)
             }
         }
     }
@@ -101,6 +114,7 @@ private struct BalanceWidgetView: View {
                          color: Palette.rose, icon: "")
                     VStack(spacing: 0) {
                         Text(abs(value.calorieGoal - value.calories).formatted())
+                            .contentTransition(.numericText(value: Double(value.calorieGoal - value.calories)))
                             .font(.system(size: 20, weight: .regular, design: .serif))
                         Text(value.calories <= value.calorieGoal ? "LEFT" : "OVER")
                             .font(.system(size: 9, weight: .bold)).tracking(1)
@@ -213,7 +227,7 @@ private struct ActivityWidgetView: View {
     private func activity(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(title).font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.muted)
-            Text(value).font(.system(size: 16, weight: .regular, design: .serif))
+            Text(value).contentTransition(.numericText()).font(.system(size: 16, weight: .regular, design: .serif))
         }
     }
 }

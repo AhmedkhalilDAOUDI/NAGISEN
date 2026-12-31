@@ -62,6 +62,14 @@ struct NagisenBackdrop: View {
     var under = false
     var body: some View {
         Theme.paper.overlay { SectionFilament(under: under) }.ignoresSafeArea().allowsHitTesting(false)
+            .modifier(BareNavigation())
+    }
+}
+
+/// A navigation stack lays its own black behind every page, which would dim the filament as pages fade.
+private struct BareNavigation: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) { content.containerBackground(.clear, for: .navigation) } else { content }
     }
 }
 

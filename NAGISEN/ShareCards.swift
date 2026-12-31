@@ -187,7 +187,7 @@ struct CardBackground: View {
         } else {
             Color(red: 0.11, green: 0.106, blue: 0.117)
                 .overlay(alignment: .bottomTrailing) {
-                    Image("GlowRibbon").resizable().scaledToFit().blendMode(.screen).opacity(0.42)
+                    Afterglow(.ribbon).aspectRatio(1, contentMode: .fit).opacity(0.42)
                 }
         }
     }
