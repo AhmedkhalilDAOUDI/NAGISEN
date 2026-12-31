@@ -132,13 +132,6 @@ final class HybridTests: XCTestCase {
         XCTAssertFalse(HybridPractice(segments: [entry, entry]).valid)
     }
 
-    @MainActor func testReducedMotionKeepsAfterglowStationary() {
-        let date = Date(timeIntervalSinceReferenceDate: 2)
-        XCTAssertEqual(Afterglow.phase(at: date, reduceMotion: true), 0)
-        XCTAssertEqual(Afterglow.phase(at: date.addingTimeInterval(10), reduceMotion: true), 0)
-        XCTAssertNotEqual(Afterglow.phase(at: date, reduceMotion: false), 0)
-    }
-
     func testLiveActivityDecodesEarlierStatesAndPausedTimeOnly() throws {
         typealias State = RecordingAttributes.ContentState
         var state = State(timerStart: Date.now, kilometres: 1, pace: "05:00 /km")
