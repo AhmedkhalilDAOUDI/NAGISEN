@@ -133,7 +133,7 @@ struct FeedPostView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            media
+            media.clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)).padding(.horizontal, 14)
             VStack(alignment: .leading, spacing: 7) {
                 actions
                 if post.likeCount > 0 {

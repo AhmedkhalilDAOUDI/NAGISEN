@@ -62,6 +62,7 @@ struct SocialFeedView: View {
                             .padding(16)
                         }
                     } else {
+                        Afterglow(.sun).frame(height: 215).padding(.horizontal, 18)
                         signedOutCard.padding(16)
                     }
                 }
@@ -88,7 +89,7 @@ struct SocialFeedView: View {
 
     private var topBar: some View {
         HStack(spacing: 4) {
-            Text("Feed").font(.system(size: 30, design: .serif))
+            NagisenPageHeading(kicker: "NAGISEN", title: "Feed", subtitle: "")
             Spacer()
             if feed.state == .ready {
                 iconButton("plus.square", label: String(localized: "New post")) { showingComposer = true }

@@ -105,6 +105,21 @@ extension RecordedActivity {
         return result
     }
 
+    /// Compare the same full kilometre with the most recent earlier outing
+    /// of this kind that reached that marker. Partial splits aren't comparable.
+    func earlierSplit(at index: Int, in activities: [RecordedActivity]) -> (date: Date, seconds: Double)? {
+        let current = splits
+        guard current.indices.contains(index), current[index].km == 1 else { return nil }
+        let earlier = activities.filter { $0.kind == kind && $0.start < start && $0.id != id }
+        for outing in earlier.sorted(by: { $0.start > $1.start }) {
+            let previous = outing.splits
+            if previous.indices.contains(index), previous[index].km == 1 {
+                return (outing.start, previous[index].seconds)
+            }
+        }
+        return nil
+    }
+
     /// The fastest time to cover `meters` anywhere in the activity, or nil if it was shorter.
     func bestEffort(meters: Double) -> Double? {
         let moves = steps

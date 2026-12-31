@@ -26,7 +26,7 @@ struct NAGISENWidgetSnapshot: Codable {
               weekCalories: Array(repeating: nil, count: 7))
     }
 
-    static func load() -> Self {
+    static func load() -> Self? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: storageKey,
@@ -38,21 +38,8 @@ struct NAGISENWidgetSnapshot: Codable {
         var item: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
               let data = item as? Data,
-              let snapshot = try? JSONDecoder().decode(Self.self, from: data) else { return .empty }
-        guard Calendar.current.isDateInToday(snapshot.date) else {
-            var fresh = snapshot
-            fresh.date = .now
-            fresh.calories = 0
-            fresh.protein = 0
-            fresh.carbs = 0
-            fresh.fat = 0
-            fresh.water = 0
-            fresh.steps = nil
-            fresh.moveCalories = nil
-            fresh.moveGoalCalories = nil
-            fresh.distanceKilometers = nil
-            return fresh
-        }
+              let snapshot = try? JSONDecoder().decode(Self.self, from: data),
+              Calendar.current.isDateInToday(snapshot.date) else { return nil }
         return snapshot
     }
 

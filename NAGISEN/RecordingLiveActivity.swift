@@ -14,6 +14,7 @@ struct RecordingAttributes: ActivityAttributes {
         var pace: String
         /// Advances with every update; the mark drifts up or down with each one.
         var frame: Int = 0
+        var timeOnly: Bool?
     }
 
     var kindName: String

@@ -21,6 +21,14 @@ final class ActivityRecorder: NSObject, ObservableObject, CLLocationManagerDeleg
     private var savedSeconds = 0.0
     private var liveActivity: Activity<RecordingAttributes>?
     private var liveFrame = 0
+    @Published private(set) var timeOnly = UserDefaults.standard.bool(forKey: "nagisen.record.timeOnly")
+
+    func setTimeOnly(_ enabled: Bool) {
+        timeOnly = enabled
+        UserDefaults.standard.set(enabled, forKey: "nagisen.record.timeOnly")
+        if liveActivity != nil { updateLiveActivity() }
+    }
+
     /// Ticks the Lock Screen on its own clock, so the mark keeps floating even when no new GPS point comes in.
     private var floatTimer: Timer?
 
@@ -91,16 +99,18 @@ final class ActivityRecorder: NSObject, ObservableObject, CLLocationManagerDeleg
         }
         return .init(timerStart: Date.now.addingTimeInterval(-elapsed()),
                      pausedSeconds: state == .paused ? elapsed() : nil,
-                     kilometres: activity.distance / 1000, pace: pace, frame: liveFrame)
+                     kilometres: timeOnly ? 0 : activity.distance / 1000, pace: timeOnly ? "" : pace,
+                     frame: liveFrame, timeOnly: timeOnly)
     }
 
     /// Keeps the Lock Screen and Dynamic Island in step. The first call starts the Live Activity and
     /// its clock; every tick after that moves the mark and refreshes the numbers, paused or not.
     private func updateLiveActivity(advance: Bool = false) {
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        guard state == .recording || state == .paused, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         guard let liveActivity else {
             let attributes = RecordingAttributes(kindName: activity.kind.name, symbol: activity.kind.symbol)
             liveActivity = try? Activity.request(attributes: attributes, content: .init(state: liveState, staleDate: nil))
+            guard liveActivity != nil else { return }
             let timer = Timer(timeInterval: 2.5, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.updateLiveActivity(advance: true) }
             }

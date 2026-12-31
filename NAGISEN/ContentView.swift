@@ -11,17 +11,17 @@ enum Theme {
                            blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
         })
     }
-    static let paper = adaptive(0xF9F7F2, 0x242427)
-    static let surface = adaptive(0xFFFCF7, 0x343438)
-    static let ink = adaptive(0x2F322C, 0xF0E8DB)
-    static let muted = adaptive(0x716F69, 0xB8B0A7)
-    static let line = adaptive(0xE2D9CC, 0x555258)
+    static let paper = adaptive(0xF9F7F2, 0x1C1B1E)
+    static let surface = adaptive(0xFFFCF7, 0x2C2A2F)
+    static let ink = adaptive(0x2F322C, 0xF5EDE1)
+    static let muted = adaptive(0x716F69, 0xC3BAB4)
+    static let line = adaptive(0xE2D9CC, 0x403D43)
     static let red = adaptive(0x8B2B49, 0xC85E7C)
     static let accent = adaptive(0x8B2B49, 0x8B2B49)
     // The palette is grey, black and burgundy (macros keep their own colors). `accent` fills controls
     // under white text; `red` draws lines and icons and `accentText` writes words, both lifted in dark
     // mode so they stay readable on the dark paper (3:1 and 6:1).
-    static let accentText = adaptive(0x8B2B49, 0xDC90A2)
+    static let accentText = adaptive(0x8B2B49, 0xE9A0B2)
         /// Destructive actions: a muted rose instead of the system's alarm red.
     static let danger = adaptive(0xA3364F, 0xD88498)
     static let protein = adaptive(0x377F77, 0x80C9BC)
@@ -103,6 +103,7 @@ struct ContentView: View {
     @State private var section: MainSection = .launchSection
     @State private var showingCoach = MainSection.launchOpensCoach
     @State private var showingIntro = true
+    @AppStorage("nagisen.stillArtwork") private var stillArtwork = false
     @AppStorage(OnboardingPlan.doneKey) private var onboarded = false
     @State private var slideDirection: CGFloat = 1
     @State private var keyboardVisible = false
@@ -138,10 +139,13 @@ struct ContentView: View {
             if !onboarded { OnboardingView { withAnimation(.smooth(duration: 0.5)) { onboarded = true } } }
         }
         .overlay {
-            if showingIntro { LaunchIntroView { showingIntro = false }.ignoresSafeArea() }
+            if showingIntro && !reduceMotion && !stillArtwork { LaunchIntroView { showingIntro = false }.ignoresSafeArea() }
         }
         // Someone who already has history (an update, or a restored backup) never sees setup.
-        .onAppear { if !onboarded && OnboardingPlan.hasHistory(store) { onboarded = true } }
+        .onAppear {
+            if stillArtwork || reduceMotion { showingIntro = false }
+            if !onboarded && OnboardingPlan.hasHistory(store) { onboarded = true }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardVisible = true
         }
@@ -329,6 +333,8 @@ private struct HomeView: View {
     @State private var showingCalendar = false
     @State private var showingProfile = false
     @State private var showingDojo = false
+    @State private var diary = false
+    @State private var diaryFood: AddContext?
     @Binding var date: Date
     let onAdd: (Meal) -> Void
 
@@ -337,55 +343,18 @@ private struct HomeView: View {
             ZStack {
                 Theme.paper.ignoresSafeArea()
             ScrollView {
-                VStack(alignment: .leading, spacing: 25) {
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 9) {
-                            HStack(spacing: 8) {
-                                Circle().fill(Theme.red).frame(width: 10, height: 10)
-                                Text("NAGISEN")
-                                    .font(.caption.weight(.semibold)).nagisenTracking(3)
-                            }
-                            HStack(spacing: 4) {
-                                Button { shiftDate(-1) } label: {
-                                    Image(systemName: "chevron.left")
-                                        .font(.system(size: 16, weight: .medium))
-                                        .frame(width: 44, height: 44)
-                                        .contentShape(Rectangle())
-                                }
-                                .padding(.horizontal, -7)
-                                .accessibilityLabel("Previous day")
-                                Button { showingCalendar = true } label: {
-                                    HStack(spacing: 7) {
-                                        Text(Calendar.current.isDateInToday(date) ? String(localized: "Today") : date.formatted(.dateTime.month(.abbreviated).day()))
-                                            .font(.system(size: 38, weight: .regular, design: .serif))
-                                            .lineLimit(1).minimumScaleFactor(0.7)
-                                        Image(systemName: "chevron.down").font(.caption.weight(.semibold))
-                                    }
-                                }
-                                .accessibilityLabel("Choose calendar day")
-                                Button { shiftDate(1) } label: {
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 16, weight: .medium))
-                                        .frame(width: 44, height: 44)
-                                        .contentShape(Rectangle())
-                                }
-                                .padding(.horizontal, -7)
-                                .disabled(Calendar.current.isDateInToday(date))
-                                .accessibilityLabel("Next day")
-                            }
-                            .buttonStyle(.plain)
-                            Text(date.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                                .font(.subheadline).foregroundStyle(Theme.muted)
-                        }
-                        Spacer(minLength: 3)
-                        VStack(spacing: 4) {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(spacing: 5) {
+                        HStack(spacing: 8) {
+                            Circle().fill(Theme.red).frame(width: 10, height: 10)
+                            Text("NAGISEN").font(.caption.weight(.semibold)).nagisenTracking(3)
+                            Spacer()
                             HStack(spacing: -5) {
                                 Button { showingDojo = true } label: {
                                     DojoIcon()
                                         .stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
                                         .frame(width: 18, height: 16)
                                         .frame(width: 34, height: 34)
-                                        .nagisenGlass(in: Circle(), tint: Theme.surface.opacity(0.16))
                                         .frame(width: 44, height: 44)
                                         .contentShape(Circle())
                                 }
@@ -396,7 +365,6 @@ private struct HomeView: View {
                                     Image(systemName: colorScheme == .dark ? "moon.fill" : "sun.max.fill")
                                         .font(.system(size: 17, weight: .regular))
                                         .frame(width: 34, height: 34)
-                                        .nagisenGlass(in: Circle(), tint: Theme.surface.opacity(0.16))
                                         .frame(width: 44, height: 44)
                                         .contentShape(Circle())
                                 }
@@ -405,59 +373,61 @@ private struct HomeView: View {
                                     Image(systemName: "person.crop.circle")
                                         .font(.system(size: 16, weight: .medium))
                                         .frame(width: 34, height: 34)
-                                        .nagisenGlass(in: Circle(), tint: Theme.surface.opacity(0.16))
                                         .frame(width: 44, height: 44)
                                         .contentShape(Circle())
                                 }
                                 .accessibilityLabel("You")
                             }
-                            NavigationLink {
-                                HealthView()
-                            } label: {
-                                Group {
-                                    if health.hasRequestedAccess {
-                                        VStack(spacing: 2) {
-                                            Text(health.steps.map { $0.formatted() } ?? "—")
-                                                .font(.system(size: 24, weight: .regular, design: .serif))
-                                                .foregroundStyle(Theme.ink)
-                                                .lineLimit(1)
-                                                .minimumScaleFactor(0.75)
-                                            Text("STEPS")
-                                                .font(.system(size: 10, weight: .medium))
-                                                .nagisenTracking(2)
-                                                .foregroundStyle(Theme.muted)
-                                        }
-                                    } else {
-                                        // Falls back to the icon alone when large text leaves no room for the words.
-                                        ViewThatFits(in: .horizontal) {
-                                            Label("Connect steps", systemImage: "figure.walk")
-                                                .lineLimit(1)
-                                            Image(systemName: "figure.walk")
-                                        }
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(Theme.accentText)
-                                        .frame(minHeight: 44)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity)
-                                .contentShape(Rectangle())
-                            }
-                            .accessibilityLabel("Today’s steps: \(health.steps.map { $0.formatted() } ?? "connect Apple Health")")
-                        }
-                        .frame(width: 161)
-                    }
-                    .padding(.horizontal, 18)
-                    // The header keeps its shape at the largest text sizes; the cards below scale freely.
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    VStack(alignment: .leading, spacing: 22) {
+                        }.buttonStyle(.plain)
+                        Button { showingCalendar = true } label: {
+                            HStack {
+                                Text(Calendar.current.isDateInToday(date) ? String(localized: "Today") : date.formatted(.dateTime.month(.abbreviated).day()))
+                                    .font(.system(size: 39, design: .serif))
+                                Image(systemName: "chevron.down").font(.caption)
+                                Spacer()
+                                Text(date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
+                                    .font(.subheadline.weight(.medium)).foregroundStyle(Theme.accentText)
+                            }.frame(minHeight: 44)
+                        }.buttonStyle(.plain)
+                        .accessibilityLabel("Choose calendar day")
+                        .accessibilityValue(date.formatted(date: .complete, time: .omitted))
+                        .accessibilityAdjustableAction { direction in shiftDate(direction == .increment ? 1 : -1) }
+                    }.padding(.horizontal, 23)
+                    VStack(spacing: 12) {
                         CalorieCard(date: date)
-                        Rectangle().fill(Theme.line).frame(height: 1)
-                        MacroCard(date: date)
-                        Rectangle().fill(Theme.line).frame(height: 1)
+                        MacroCard(date: date).padding(.bottom, 6)
+                        Divider()
                         WaterCard(date: date)
-                    }
-                    .cardStyle()
-                    .padding(.horizontal, 18)
+                        Divider()
+                        DayCompletion(date: date)
+                        HStack(spacing: 10) {
+                            Button { diary = true } label: { Label("Diary", systemImage: "book") }
+                                .buttonStyle(GlowButton())
+                            Button {
+                                let hour = Calendar.current.component(.hour, from: Date.now)
+                                onAdd(hour < 11 ? .breakfast : hour < 16 ? .lunch : hour < 21 ? .dinner : .snacks)
+                            } label: { Label("Log food", systemImage: "plus") }
+                                .buttonStyle(GlowButton(primary: true))
+                        }
+                    }.padding(.horizontal, 23)
+                    HStack {
+                        Button { shiftDate(-1) } label: { Image(systemName: "chevron.backward").frame(width: 44, height: 44) }
+                            .accessibilityLabel("Previous day")
+                        NavigationLink { HealthView() } label: {
+                            Label(health.steps.map { "\($0.formatted()) steps" } ?? String(localized: "Connect steps"), systemImage: "figure.walk")
+                                .font(.subheadline).frame(minHeight: 44)
+                        }
+                        Spacer()
+                        if store.streakSnapshot(asOf: date).activeStreak > 0 {
+                            ShareCardButton {
+                                let s = store.streakSnapshot(asOf: date)
+                                return ShareCards.streak(days: s.activeStreak, longest: s.longestStreak)
+                            }
+                        }
+                        ShareCardButton { ShareCards.day(store, on: date) }
+                        Button { shiftDate(1) } label: { Image(systemName: "chevron.forward").frame(width: 44, height: 44) }
+                            .disabled(Calendar.current.isDateInToday(date)).accessibilityLabel("Next day")
+                    }.padding(.horizontal, 14).padding(.top, 122)
                     FamiliarCard()
                         .padding(.horizontal, 18)
                     if tracksCreatine {
@@ -481,8 +451,8 @@ private struct HomeView: View {
                     }
                 }
                 .foregroundStyle(Theme.ink)
-                .padding(.top, 24)
-                .padding(.bottom, 100)
+                .padding(.top, 2)
+                .padding(.bottom, 130)
             }
             .scrollClipDisabled()
             .softTopScrollEdgeEffect()
@@ -490,6 +460,13 @@ private struct HomeView: View {
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showingCalendar) {
                 CalendarLogView(date: $date)
+            }
+            .sheet(isPresented: $diary) {
+                DiaryView(date: $date) { day, meal in diaryFood = AddContext(date: day, meal: meal) }
+                    .presentationDragIndicator(.visible)
+                    .sheet(item: $diaryFood) { context in
+                        NavigationStack { FoodSearchView(date: context.date, initialMeal: context.meal) }
+                    }
             }
             .fullScreenCover(isPresented: $showingDojo) { DojoView() }
             .sheet(isPresented: $showingProfile) {
@@ -798,124 +775,77 @@ private struct CalendarDayCell: View {
 private struct CalorieCard: View {
     @EnvironmentObject private var store: NutritionStore
     let date: Date
-    @State private var showingStreakAudit = false
-    @State private var celebrating = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let eaten = store.totals(on: date).calories
         let goal = store.goals(on: date).calories
         let bonus = store.weeklyCalorieBonus(on: date)
-        let remaining = goal - eaten
-        let overage = CalorieBalanceStyle.overage(eaten, goal: goal)
-        let balanceColor = CalorieBalanceStyle.color(eaten, goal: goal)
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Text("DAILY BALANCE")
-                    .font(.caption2.weight(.semibold)).nagisenTracking(2.2)
-                    .foregroundStyle(Theme.muted)
-                Spacer()
-                ShareCardButton { ShareCards.day(store, on: date) }
-                    .padding(.vertical, -12)
-            }
-            HStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(abs(remaining).formatted())
-                        .font(.system(size: 53, weight: .light, design: .serif))
-                        .minimumScaleFactor(0.75)
-                        .lineLimit(1)
-                        .foregroundStyle(Theme.ink)
-                    Text(remaining >= 0 ? "kcal remaining" : "kcal over goal")
-                        .font(.subheadline).foregroundStyle(overage > 0 ? Theme.ink : Theme.muted)
+        let progress = min(1, max(0, CGFloat(eaten) / CGFloat(max(goal, 1))))
+        let size: CGFloat = typeSize.isAccessibilitySize ? 196 : 250
+        VStack(spacing: 6) {
+            ZStack {
+                Afterglow(.ring)
+                Circle().stroke(Theme.line, lineWidth: 1.6)
+                Circle().trim(from: 0, to: progress)
+                    .stroke(Theme.accentText, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                if eaten > goal {
+                    Circle().trim(from: 0, to: CalorieBalanceStyle.overflowFraction(eaten, goal: goal))
+                        .stroke(Theme.danger, lineWidth: 3).rotationEffect(.degrees(-90)).padding(5)
                 }
-                Spacer(minLength: 0)
-                ZStack {
-                    Circle().stroke(Theme.line, lineWidth: 6)
-                    Circle()
-                        .trim(from: 0, to: min(CGFloat(eaten) / CGFloat(max(goal, 1)), 1))
-                        .stroke(overage > 0 ? balanceColor.opacity(0.38) : Theme.red,
-                                style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                    if overage > 0 {
-                        Circle()
-                            .trim(from: 0, to: CalorieBalanceStyle.overflowFraction(eaten, goal: goal))
-                            .stroke(balanceColor, style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                            .padding(10)
-                        VStack(spacing: 0) {
-                            Text("+\(overage.formatted())")
-                                .font(.system(size: 13, weight: .bold, design: .rounded))
-                                .minimumScaleFactor(0.65).lineLimit(1)
-                            Text("OVER")
-                                .font(.system(size: 7, weight: .bold)).nagisenTracking(1)
-                        }
-                        .foregroundStyle(Theme.ink)
-                        .padding(.horizontal, 19)
-                    } else {
-                        VStack(spacing: 0) {
-                            Text(eaten.formatted())
-                                .font(.system(size: 21, weight: .regular, design: .serif))
-                                .minimumScaleFactor(0.6).lineLimit(1)
-                                .foregroundStyle(Theme.ink)
-                            Text("EATEN")
-                                .font(.system(size: 7, weight: .bold)).nagisenTracking(1)
-                                .foregroundStyle(Theme.muted)
-                        }
-                        .padding(.horizontal, 14)
-                    }
+                Circle().fill(Theme.ink).frame(width: 7, height: 7)
+                    .offset(y: -size/2).rotationEffect(.degrees(Double(progress)*360))
+                if !typeSize.isAccessibilitySize { balance(eaten, goal).frame(width: 175) }
+            }.frame(width: size, height: size)
+            if typeSize.isAccessibilitySize { balance(eaten, goal) }
+            if bonus > 0 { Text("Bonus calories · \(bonus) kcal").font(.caption).foregroundStyle(Theme.muted) }
+        }.frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func balance(_ eaten: Int, _ goal: Int) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: "flame.fill").foregroundStyle(Theme.accentText).font(.title3).accessibilityHidden(true)
+            Text(abs(goal - eaten).formatted())
+                .font(.system(size: 61, design: .serif)).minimumScaleFactor(0.55).lineLimit(1)
+            Text(eaten > goal ? "kcal over goal" : "kcal remaining").font(.subheadline)
+            Text("\(eaten.formatted()) of \(goal.formatted()) eaten")
+                .font(.caption).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+        }
+    }
+}
+
+private struct DayCompletion: View {
+    @EnvironmentObject private var store: NutritionStore
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let date: Date
+    @State private var showingStreakAudit = false
+    @State private var celebrating = false
+
+    var body: some View {
+        let streak = store.streakSnapshot(asOf: date)
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        layout {
+            Button { showingStreakAudit = true } label: {
+                HStack {
+                    Image(systemName: "flame").foregroundStyle(Theme.accentText)
+                    Text("\(streak.activeStreak)-day streak")
+                }.font(.subheadline).frame(minHeight: 44)
+            }.buttonStyle(.plain).accessibilityHint("Verify streak")
+            Spacer(minLength: 0)
+            Toggle(isOn: Binding(
+                get: { store.isLoggingComplete(on: date) },
+                set: { done in
+                    store.setLoggingComplete(done, on: date)
+                    if done && Calendar.current.isDateInToday(date) { celebrating = true }
                 }
-                .frame(width: 92, height: 92)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(overage > 0 ? "\(overage) calories over goal" : "\(eaten) of \(goal) calories eaten")
-            }
-            if bonus > 0 {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Bonus calories")
-                        .foregroundStyle(Theme.muted)
-                    Spacer()
-                    Text("\(bonus.formatted()) kcal")
-                        .foregroundStyle(Theme.ink)
-                }
-                .font(.subheadline.weight(.medium))
-            }
-            Rectangle().fill(Theme.line).frame(height: 1)
-            VStack(alignment: .leading, spacing: 12) {
-                let streak = store.streakSnapshot(asOf: date)
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: streak.activeStreak > 0 ? "flame.fill" : "flame")
-                        .foregroundStyle(streak.activeStreak > 0 ? Theme.accentText : Theme.muted)
-                        .symbolEffect(.bounce, value: streak.activeStreak)
-                        .accessibilityHidden(true)
-                    Text("\(streak.activeStreak.formatted(.number.grouping(.automatic)))-day streak")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(Theme.ink)
-                        .contentTransition(.numericText(value: Double(streak.activeStreak)))
-                    Spacer()
-                    if streak.activeStreak > 0 {
-                        ShareCardButton { ShareCards.streak(days: streak.activeStreak, longest: streak.longestStreak) }
-                            .padding(.vertical, -12)
-                    }
-                    Button("Verify") { showingStreakAudit = true }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.accentText)
-                }
-                Toggle(isOn: Binding(
-                    get: { store.isLoggingComplete(on: date) },
-                    set: { done in
-                        store.setLoggingComplete(done, on: date)
-                        if done && Calendar.current.isDateInToday(date) { celebrating = true }
-                    }
-                )) {
-                    Label("Done Logging", systemImage: store.isLoggingComplete(on: date) ? "checkmark.circle.fill" : "checkmark.circle")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Theme.ink)
-                        .labelStyle(.titleAndIcon)
-                }
+            )) { Text("Done Logging").font(.caption).foregroundStyle(Theme.muted) }
+                .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
                 .tint(Theme.accentText)
                 .disabled(Calendar.current.startOfDay(for: date) > Calendar.current.startOfDay(for: .now))
-            }
-            .animation(.snappy, value: store.streakSnapshot(asOf: date).activeStreak)
-            .sensoryFeedback(.success, trigger: store.streakSnapshot(asOf: date).activeStreak) { old, new in new > old }
         }
+        .sensoryFeedback(.success, trigger: streak.activeStreak) { old, new in new > old }
         .sheet(isPresented: $showingStreakAudit) {
             StreakAuditView().environmentObject(store)
         }
@@ -944,9 +874,6 @@ private struct MacroCard: View {
     var body: some View {
         let totals = store.totals(on: date)
         VStack(alignment: .leading, spacing: 17) {
-            Text("NUTRITION")
-                .font(.caption2.weight(.semibold)).nagisenTracking(2.2)
-                .foregroundStyle(Theme.muted)
             // Side by side normally; stacked at accessibility text sizes so the columns never collide.
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 20))
@@ -965,6 +892,7 @@ private struct MacroCard: View {
 }
 
 private struct WaterCard: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var store: NutritionStore
     @State private var showingDetails = false
     let date: Date
@@ -972,34 +900,19 @@ private struct WaterCard: View {
     var body: some View {
         let total = store.waterTotal(on: date)
         let goal = max(store.waterGoalML, 1)
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label("WATER", systemImage: "drop.fill")
-                    .font(.caption2.weight(.semibold)).nagisenTracking(2)
-                    .foregroundStyle(Theme.accentText)
-                Spacer()
-                Button("Edit") { showingDetails = true }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.accentText)
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(total.formatted())
-                    .font(.system(size: 34, weight: .light, design: .serif))
-                Text("/ \(goal.formatted()) mL")
-                    .font(.subheadline).foregroundStyle(Theme.muted)
-                Spacer()
-                Text("\(Int(Double(total) / Double(goal) * 100))%")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accentText)
-            }
-            ProgressView(value: Double(min(total, goal)), total: Double(goal))
-                .tint(Theme.red)
-            HStack(spacing: 9) {
-                Button("+ 250 mL") { store.addWater(250, on: date) }
-                Button("+ 500 mL") { store.addWater(500, on: date) }
-            }
-            .font(.caption.weight(.semibold))
-            .buttonStyle(.bordered)
-            .tint(Theme.red)
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        layout {
+            Button { showingDetails = true } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "drop.fill").foregroundStyle(Theme.accentText)
+                    Text("Water")
+                    Text("\(total.formatted()) / \(goal.formatted()) ml").foregroundStyle(Theme.muted)
+                }.font(.subheadline).frame(minHeight: 44)
+            }.buttonStyle(.plain).accessibilityHint("Open hydration history and goals")
+            Spacer(minLength: 0)
+            Button("+ 250 ml") { store.addWater(250, on: date) }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accentText)
+                .frame(minHeight: 44)
         }
         .sheet(isPresented: $showingDetails) {
             NavigationStack { WaterDetailView(date: date) }
@@ -1018,16 +931,15 @@ private struct WaterDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 NagisenHeader("Water", subtitle: date.formatted(date: .complete, time: .omitted), symbol: "xmark", onBack: { dismiss() })
-                NagisenSection("Daily progress") {
-                HStack {
-                    Image(systemName: "drop.fill").foregroundStyle(Theme.accentText)
-                    Text("\(store.waterTotal(on: date).formatted()) of \(store.waterGoalML.formatted()) mL")
-                }
-                .frame(minHeight: 54)
+                Text("Hydration").font(.system(.largeTitle, design: .serif))
+                Text("\(store.waterTotal(on: date).formatted()) ml").font(.system(size: 54, design: .serif))
+                Text("of \(store.waterGoalML.formatted()) ml").foregroundStyle(Theme.muted)
+                Afterglow(.sea).frame(height: 135).padding(.horizontal, -18)
                 ProgressView(value: Double(min(store.waterTotal(on: date), store.waterGoalML)),
-                             total: Double(max(store.waterGoalML, 1)))
-                    .tint(Theme.accentText)
-                    .padding(.bottom, 20)
+                             total: Double(max(store.waterGoalML, 1))).tint(Theme.protein)
+                HStack {
+                    Button("+ 500 ml") { store.addWater(500, on: date) }.buttonStyle(GlowButton())
+                    Button("+ 250 ml") { store.addWater(250, on: date) }.buttonStyle(GlowButton(primary: true))
                 }
                 NagisenSection("Add water") {
                 HStack {
@@ -1133,17 +1045,13 @@ private struct MacroRow: View {
     let color: Color
 
     var body: some View {
-        let percentage = Int((amount / Double(max(goal, 1)) * 100).rounded())
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
                 Circle().fill(color).frame(width: 6, height: 6)
-                Text(ui: name).textCase(.uppercase).font(.caption2.weight(.semibold)).nagisenTracking(1)
+                Text(ui: name).font(.caption)
             }
-            .foregroundStyle(color)
-            Text("\(Int(amount.rounded()))g")
-                .font(.system(.title2, design: .serif))
-                .foregroundStyle(color)
-            Text("\(percentage)% of \(goal)g").font(.caption).foregroundStyle(Theme.muted)
+            Text("\(Int(amount.rounded())) g").font(.system(.title2, design: .serif))
+            Text("of \(goal) g").font(.caption).foregroundStyle(Theme.muted)
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Theme.line)
@@ -1284,6 +1192,7 @@ private struct MealCard: View {
 }
 
 private struct DiaryView: View {
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var store: NutritionStore
     @Binding var date: Date
     let onAdd: (Date, Meal) -> Void
@@ -1305,9 +1214,15 @@ private struct DiaryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 23) {
                     VStack(alignment: .leading, spacing: 9) {
-                        Text("YOUR DIARY")
-                            .font(.caption2.weight(.semibold)).nagisenTracking(2).foregroundStyle(Theme.accentText)
-                        Text("A day, one bite at a time")
+                        HStack {
+                            Text("YOUR DIARY")
+                                .font(.caption2.weight(.semibold)).nagisenTracking(2).foregroundStyle(Theme.accentText)
+                            Spacer()
+                            Button { dismiss() } label: {
+                                Image(systemName: "xmark").frame(width: 44, height: 44)
+                            }.accessibilityLabel("Close")
+                        }
+                        Text("Food diary")
                             .font(.system(size: 30, design: .serif))
                     }
                     HStack(spacing: 14) {
@@ -1318,7 +1233,7 @@ private struct DiaryView: View {
                             VStack(spacing: 3) {
                                 Text(Calendar.current.isDateInToday(date) ? String(localized: "Today") : date.formatted(.dateTime.month(.abbreviated).day()))
                                     .font(.system(size: 22, design: .serif))
-                                Text(date.formatted(.dateTime.weekday(.wide).year()))
+                                Text(date.formatted(date: .long, time: .omitted))
                                     .font(.caption).foregroundStyle(Theme.muted)
                             }
                         }
@@ -1365,6 +1280,7 @@ private struct DiaryView: View {
                     .cardStyle()
 
                     WaterCard(date: date)
+                    DayCompletion(date: date)
 
                     VStack(alignment: .leading, spacing: 13) {
                         Text("QUICK ADD")
@@ -1478,7 +1394,7 @@ extension View {
     func cardStyle() -> some View {
         self.padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .nagisenGlass(in: RoundedRectangle(cornerRadius: 20), tint: Theme.surface.opacity(0.20))
+            .overlay(alignment: .bottom) { Divider() }
     }
 
     func softCardStyle() -> some View {
@@ -1541,7 +1457,7 @@ struct NagisenHeader: View {
                 Button(action: onBack) {
                     Image(systemName: symbol)
                         .font(.system(size: 17, weight: .semibold))
-                        .frame(width: 38, height: 38, alignment: .leading)
+                        .frame(width: 44, height: 44, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel(symbol == "xmark" ? "Close" : "Back")
@@ -1895,8 +1811,7 @@ struct NagisenPageHeading: View {
                 .foregroundStyle(Theme.ink)
                 .minimumScaleFactor(0.8)
                 .lineLimit(1)
-            Text(ui: subtitle)
-                .font(.subheadline).foregroundStyle(Theme.muted)
+            if !subtitle.isEmpty { Text(ui: subtitle).font(.subheadline).foregroundStyle(Theme.muted) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

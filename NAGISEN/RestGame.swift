@@ -499,6 +499,7 @@ private struct UnscrambleView: View {
 
 /// The Workouts card: pick a game and rest for three minutes.
 struct RestGameCard: View {
+    @State private var timer = false
     @State private var playing: RestGame?
 
     var body: some View {
@@ -509,6 +510,8 @@ struct RestGameCard: View {
                     .font(.caption2.weight(.semibold)).nagisenTracking(1.6)
                     .foregroundStyle(Theme.muted)
             }
+            Button("Start rest timer") { timer = true }.buttonStyle(GlowButton(primary: true))
+                .sheet(isPresented: $timer) { RecoveryTimer() }
             Text("Something small while your muscles recover")
                 .font(.system(size: 19, design: .serif))
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {

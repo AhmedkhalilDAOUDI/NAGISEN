@@ -80,6 +80,14 @@ private struct CaffeineDetailView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text("Today").font(.system(.title, design: .serif))
+                            Text(store.caffeineEntries(on: date).count.formatted()).font(.system(size: 52, design: .serif))
+                            Text("Drinks logged").font(.subheadline).foregroundStyle(Theme.muted)
+                        }
+                        Afterglow(.coffee).frame(height: 160)
+                    }
                     curve
                     drinks
                     settings
@@ -317,7 +325,7 @@ struct CostCard: View {
     }
 }
 
-private struct CostDetailView: View {
+struct CostDetailView: View {
     @EnvironmentObject private var store: NutritionStore
     @Environment(\.dismiss) private var dismiss
     @State private var showingReceipt = false

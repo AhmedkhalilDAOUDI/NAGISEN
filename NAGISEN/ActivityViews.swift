@@ -79,6 +79,7 @@ struct RecordActivityView: View {
     @State private var confirmingFinish = false
     @State private var saving = false
     @State private var following: SavedRoute?
+    @State private var mapVisible = false
 
     init(kind: RecordedActivity.Kind) {
         _recorder = StateObject(wrappedValue: ActivityRecorder(kind: kind))
@@ -88,17 +89,28 @@ struct RecordActivityView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Map(position: $camera) {
-                if let following {
-                    MapPolyline(coordinates: following.coordinates.map(\.coordinate)).stroke(Theme.ink.opacity(0.45), lineWidth: 6)
-                }
-                UserAnnotation()
-                ForEach(Array(segments(activity.points).enumerated()), id: \.offset) { _, line in
-                    MapPolyline(coordinates: line).stroke(Theme.accent, lineWidth: 5)
+            ZStack {
+                if mapVisible {
+                    Map(position: $camera) {
+                        if let following {
+                            MapPolyline(coordinates: following.coordinates.map(\.coordinate)).stroke(Theme.ink.opacity(0.45), lineWidth: 6)
+                        }
+                        UserAnnotation()
+                        ForEach(Array(segments(activity.points).enumerated()), id: \.offset) { _, line in
+                            MapPolyline(coordinates: line).stroke(Theme.accent, lineWidth: 5)
+                        }
+                    }
+                    .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
+                    .mapControls { }
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        NagisenPageHeading(kicker: "NAGISEN MOVE",
+                                           title: activity.kind == .run ? "Outdoor run" : activity.kind.name, subtitle: "")
+                            .padding(.horizontal, 22)
+                        Afterglow(.surge).frame(maxHeight: 315)
+                    }.padding(.top, 110)
                 }
             }
-            .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
-            .mapControls { }
             .frame(maxHeight: .infinity)
             .overlay(alignment: .topLeading) {
                 Button {
@@ -118,7 +130,7 @@ struct RecordActivityView: View {
                     Menu {
                         Button(String(localized: "No route")) { following = nil }
                         ForEach(store.savedRoutes) { route in
-                            Button(route.name) { following = route }
+                            Button(route.name) { following = route; mapVisible = true }
                         }
                     } label: {
                         Label(following?.name ?? String(localized: "Follow a route"), systemImage: "point.topleft.down.to.point.bottomright.curvepath")
@@ -131,8 +143,15 @@ struct RecordActivityView: View {
                 }
             }
 
-            VStack(spacing: 22) {
-                status
+            VStack(spacing: 15) {
+                HStack {
+                    status
+                    Spacer()
+                    Button { mapVisible.toggle() } label: {
+                        Label(mapVisible ? "Surge" : "Map", systemImage: mapVisible ? "sparkles" : "map")
+                            .font(.subheadline).frame(minHeight: 44)
+                    }.foregroundStyle(Theme.accentText)
+                }
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     HStack(alignment: .firstTextBaseline) {
                         stat(RecordedActivity.durationText(recorder.elapsed(at: context.date)), String(localized: "time"))
@@ -147,14 +166,17 @@ struct RecordActivityView: View {
                     }
                 }
                 controls
+                Toggle("Time only on Lock Screen", isOn: Binding(
+                    get: { recorder.timeOnly }, set: { recorder.setTimeOnly($0) }
+                )).font(.subheadline).tint(Theme.accentText)
             }
             .padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 28)
             .frame(maxWidth: .infinity)
-            .background(Color(red: 0.035, green: 0.03, blue: 0.035))
+            .background(Theme.paper)
         }
         .ignoresSafeArea(edges: .top)
         .foregroundStyle(Theme.ink)
-        .background(Color(red: 0.035, green: 0.03, blue: 0.035).ignoresSafeArea())
+        .background(NagisenBackdrop())
         .onAppear { recorder.start() }
         .onDisappear { if recorder.state != .idle { _ = recorder.finish() } }
         .nagisenDialog("Finish this \(activity.kind.name.lowercased())?", isPresented: $confirmingFinish,
@@ -191,29 +213,22 @@ struct RecordActivityView: View {
 
     @ViewBuilder private var controls: some View {
         switch recorder.state {
-        case .recording:
-            roundButton("pause.fill", label: String(localized: "Pause"), filled: true) { recorder.pause() }
-        case .paused:
-            HStack(spacing: 28) {
-                roundButton("play.fill", label: String(localized: "Resume"), filled: true) { recorder.resume() }
-                roundButton("flag.checkered", label: String(localized: "Finish"), filled: false) { confirmingFinish = true }
+        case .recording, .paused:
+            HStack(spacing: 12) {
+                Button {
+                    if recorder.state == .recording { recorder.pause() } else { recorder.resume() }
+                } label: {
+                    Label(recorder.state == .recording ? "Pause" : "Resume",
+                          systemImage: recorder.state == .recording ? "pause" : "play")
+                }.buttonStyle(GlowButton())
+                Button {
+                    recorder.pause()
+                    confirmingFinish = true
+                } label: { Label("Finish", systemImage: "stop") }.buttonStyle(GlowButton(primary: true))
             }
         case .waitingForGPS, .denied, .idle:
-            roundButton("pause.fill", label: String(localized: "Pause"), filled: false) { }
-                .disabled(true).opacity(0.3)
+            EmptyView()
         }
-    }
-
-    private func roundButton(_ symbol: String, label: String, filled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 24, weight: .medium))
-                .frame(width: 76, height: 76)
-                .background(filled ? Theme.red : Color.clear, in: Circle())
-                .overlay(Circle().strokeBorder(Theme.ink.opacity(filled ? 0 : 0.3), lineWidth: 1))
-                .foregroundStyle(filled ? .white : Theme.ink)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 
     private func stat(_ value: String, _ unit: String) -> some View {
@@ -284,6 +299,7 @@ struct ActivityDetailView: View {
     @State private var sharing = false
     @State private var markingSegment = false
     @State private var savedAsRoute = false
+    @State private var comparedSplit: Int?
 
     var body: some View {
         let splits = activity.splits
@@ -313,7 +329,7 @@ struct ActivityDetailView: View {
                     if let heartRate { tile("\(heartRate)", String(localized: "bpm average")) }
                 }
 
-                if splits.count > 1 {
+                if !splits.isEmpty {
                     let fastest = splits.filter { $0.km >= 1 }.map(\.seconds).min()
                     NagisenSection("Splits") {
                         Chart(Array(splits.enumerated()), id: \.offset) { index, split in
@@ -326,6 +342,14 @@ struct ActivityDetailView: View {
                         ForEach(Array(splits.enumerated()), id: \.offset) { index, split in
                             Divider().overlay(Theme.line)
                             HStack {
+                                if split.km == 1 {
+                                    Button {
+                                        comparedSplit = comparedSplit == index ? nil : index
+                                    } label: {
+                                        Image(systemName: comparedSplit == index ? "chevron.up" : "chevron.down")
+                                            .frame(width: 44, height: 44)
+                                    }.buttonStyle(.plain).accessibilityLabel("Compare kilometre \(index + 1)")
+                                }
                                 Text(split.km >= 1 ? "\(index + 1)" : "\(split.km.formatted(.number.precision(.fractionLength(2)))) km")
                                     .monospacedDigit()
                                 Spacer()
@@ -333,7 +357,17 @@ struct ActivityDetailView: View {
                                     .foregroundStyle(split.km >= 1 && split.seconds == fastest ? Theme.accentText : Theme.muted)
                             }
                             .font(.subheadline)
-                            .frame(minHeight: 40)
+                            .frame(minHeight: 44)
+                            if comparedSplit == index {
+                                if let earlier = activity.earlierSplit(at: index, in: store.activities) {
+                                    let delta = Int((split.seconds - earlier.seconds).rounded())
+                                    LabeledContent(earlier.date.formatted(date: .abbreviated, time: .shortened),
+                                                   value: "\(RecordedActivity.paceText(earlier.seconds)) /km")
+                                        .font(.footnote).foregroundStyle(Theme.muted)
+                                    Text(delta == 0 ? "Same time" : delta < 0 ? "\(abs(delta)) s faster" : "\(delta) s slower")
+                                        .foregroundStyle(Theme.accentText)
+                                } else { Text("No earlier full split at this distance.").font(.footnote) }
+                            }
                         }
                     }
                 }

@@ -38,6 +38,20 @@ final class MoveProgressTests: XCTestCase {
         XCTAssertNil(PersonalSegment(name: "x", activity: run(steps: 40, seconds: 15), from: 0, to: 1))
     }
 
+    func testSplitComparisonSkipsPartialLaterAndOtherSports() throws {
+        let current = run(steps: 50, seconds: 15)
+        let older = run(steps: 50, seconds: 16, startOffset: -3600)
+        let short = run(steps: 26, seconds: 12, startOffset: -1800)
+        let future = run(steps: 50, seconds: 12, startOffset: 3600)
+        var ride = run(steps: 50, seconds: 6, startOffset: -100)
+        ride.kind = .ride
+        let history = [older, future, current, ride, short]
+        XCTAssertEqual(current.earlierSplit(at: 0, in: history)?.date, short.start)
+        XCTAssertEqual(current.earlierSplit(at: 1, in: history)?.date, older.start)
+        XCTAssertNil(current.earlierSplit(at: 2, in: history))
+        XCTAssertNil(current.earlierSplit(at: -1, in: history))
+    }
+
     func testGoalProgressCountsOnlyTheRightPeriodAndKind() {
         let week = run(steps: 100, seconds: 15)                         // 5 km
         var ride = run(steps: 100, seconds: 6); ride.kind = .ride

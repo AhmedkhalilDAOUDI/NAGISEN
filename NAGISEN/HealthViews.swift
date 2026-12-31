@@ -1,5 +1,6 @@
 import SwiftUI
 import HealthKit
+import Combine
 
 @available(iOS 26.0, *)
 private final class LiveAccessoryWorkout: NSObject, ObservableObject, HKWorkoutSessionDelegate, HKLiveWorkoutBuilderDelegate {
@@ -270,6 +271,7 @@ struct HealthView: View {
                             .font(.subheadline).foregroundStyle(Theme.muted)
                     }
                 }
+                Afterglow(.ribbon).frame(height: 115)
                 if !health.hasRequestedAccess {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Connect your Health data")

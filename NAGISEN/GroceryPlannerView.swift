@@ -177,6 +177,7 @@ private enum KitchenMacro: String, CaseIterable {
 }
 
 struct GroceryPlannerView: View {
+    @State private var prices = false
     var showBackButton = true
     @EnvironmentObject private var store: NutritionStore
     @Environment(\.dismiss) private var dismiss
@@ -229,8 +230,7 @@ struct GroceryPlannerView: View {
                     NagisenHeader("Kitchen", subtitle: String(localized: "Meals made with what you actually bought."), onBack: { dismiss() })
                         .padding(.horizontal, 20)
                 } else {
-                    NagisenPageHeading(kicker: String(localized: "NAGISEN LAB"), title: String(localized: "Kitchen"),
-                                       subtitle: String(localized: "Your kitchen. Your plan."))
+                    NagisenPageHeading(kicker: "NAGISEN", title: "Lab", subtitle: "")
                         .padding(.horizontal, 20)
                 }
                 finderPanel
@@ -333,12 +333,7 @@ struct GroceryPlannerView: View {
 
     private var finderPanel: some View {
         VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Find a food")
-                    .font(.system(size: 25, design: .serif))
-                Text("Search a product or add it from its package.")
-                    .font(.subheadline).foregroundStyle(Theme.muted)
-            }
+
             HStack(spacing: 11) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(Theme.accentText)
@@ -357,7 +352,7 @@ struct GroceryPlannerView: View {
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 52)
-            .background(Theme.paper.opacity(0.75), in: RoundedRectangle(cornerRadius: 14))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
 
             HStack(alignment: .top, spacing: 4) {
                 Button { showingScanner = true } label: { labToolLabel(String(localized: "Barcode"), symbol: "barcode.viewfinder") }
@@ -370,6 +365,21 @@ struct GroceryPlannerView: View {
             }
             .buttonStyle(.plain)
 
+            if search.isEmpty {
+                HStack {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("FROM YOUR KITCHEN").font(.caption2.weight(.semibold)).nagisenTracking(1.3)
+                            .foregroundStyle(Theme.muted)
+                        Text("Plan your next meals").font(.system(.title, design: .serif))
+                        Text(store.groceryStock.isEmpty ? "Add ingredients above" : "Your ingredients are below")
+                            .font(.footnote).foregroundStyle(Theme.accentText)
+                    }
+                    Image("GlowFig").resizable().scaledToFit().frame(maxWidth: 158).accessibilityHidden(true)
+                }
+                Button { prices = true } label: {
+                    GlowRow(title: "Receipt prices", icon: "book")
+                }.buttonStyle(.plain).sheet(isPresented: $prices) { CostDetailView() }
+            }
             if let photoStatus {
                 Text(photoStatus).font(.caption).foregroundStyle(Theme.muted)
             }

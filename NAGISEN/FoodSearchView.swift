@@ -45,7 +45,7 @@ struct FoodSearchView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            NagisenHeader("Add food", subtitle: String(localized: "Find it, then log it."), symbol: "xmark", onBack: { dismiss() })
+            NagisenHeader("Find a food", subtitle: String(localized: "Log food"), symbol: "xmark", onBack: { dismiss() })
                 .padding(.horizontal, 24).padding(.top, 10)
             Picker("Food list", selection: $mode) {
                 ForEach(FoodBrowseMode.allCases) { tab in Text(ui: tab.rawValue).tag(tab) }

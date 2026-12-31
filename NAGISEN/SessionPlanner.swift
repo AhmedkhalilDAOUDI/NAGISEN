@@ -235,6 +235,8 @@ struct SessionView: View {
         .buttonStyle(.plain)
     }
 
+    @State private var active = false
+    @State private var shouldLog = false
     @State private var logged: WorkoutEntry?
 
     var body: some View {
@@ -270,6 +272,10 @@ struct SessionView: View {
                 }
 
                 if let plan {
+                    Button("Start session") { active = true }.buttonStyle(GlowButton(primary: true))
+                        .fullScreenCover(isPresented: $active, onDismiss: {
+                            if shouldLog { shouldLog = false; log() }
+                        }) { ActivePlan(plan: plan) { shouldLog = true } }
                     ForEach(plan.blocks) { block in
                         VStack(alignment: .leading, spacing: 12) {
                             HStack {
@@ -328,6 +334,86 @@ struct SessionView: View {
         }
         .fullScreenCover(item: $logged, onDismiss: { dismiss() }) { entry in
             ShareCardSheet(card: ShareCards.workout(entry))
+        }
+    }
+}
+
+/// The clock follows wall time, so backgrounding the app doesn't extend a rest.
+struct RecoveryTimer: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var end: Date? = Date.now.addingTimeInterval(180)
+    @State private var frozen: TimeInterval = 180
+    @State private var length: TimeInterval = 180
+    var next = ""
+    var advance: (() -> Void)?
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                NagisenHeader("Rest timer", subtitle: next, symbol: "xmark", onBack: { dismiss() })
+                TimelineView(.periodic(from: .now, by: 1)) { tick in
+                    let left = max(0, end?.timeIntervalSince(tick.date) ?? frozen)
+                    VStack(spacing: 20) {
+                        ZStack {
+                            Afterglow(.bloom).aspectRatio(1, contentMode: .fit)
+                            VStack {
+                                Text(hybridTime(Int(ceil(left)))).font(.system(size: 44, design: .serif)).monospacedDigit()
+                                Text(left > 0 ? "Rest remaining" : "Rest complete").font(.footnote).foregroundStyle(Theme.muted)
+                            }
+                        }
+                        ProgressView(value: min(length, left), total: length).tint(Theme.accentText)
+                        HStack {
+                            Button(end == nil ? "Resume" : "Pause") {
+                                if let end {
+                                    frozen = max(0, end.timeIntervalSinceNow)
+                                    self.end = nil
+                                } else { end = Date.now.addingTimeInterval(frozen) }
+                            }.buttonStyle(GlowButton()).disabled(left == 0)
+                            Button("Next set") { advance?(); dismiss() }.buttonStyle(GlowButton(primary: true))
+                        }
+                        Button("Add 30 seconds") {
+                            length += 30
+                            if let end { self.end = max(Date.now, end).addingTimeInterval(30) }
+                            else { frozen += 30 }
+                        }.frame(minHeight: 44)
+                    }
+                }
+                Button("Reset") { length = 180; end = Date.now.addingTimeInterval(180) }.frame(minHeight: 44)
+            }.padding(22)
+        }.background(NagisenBackdrop()).foregroundStyle(Theme.ink).tint(Theme.accentText)
+    }
+}
+
+private struct ActivePlan: View {
+    let plan: SessionPlan
+    let log: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var index = 0
+    @State private var resting = false
+    private var moves: [SessionMove] { plan.blocks.flatMap(\.moves) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                NagisenHeader("Active session", subtitle: plan.type.rawValue, symbol: "xmark", onBack: { dismiss() })
+                if index < moves.count {
+                    Text("Movement \(index+1) of \(moves.count)").font(.footnote).foregroundStyle(Theme.muted)
+                    Text(ui: moves[index].name).font(.system(.largeTitle, design: .serif))
+                    Text(moves[index].dose).font(.system(.title2, design: .serif)).foregroundStyle(Theme.accentText)
+                    Afterglow(.ribbon).frame(height: 145)
+                    ProgressView(value: Double(index), total: Double(moves.count)).tint(Theme.accentText)
+                    Button("Rest timer") { resting = true }.buttonStyle(GlowButton())
+                    Button("Complete movement") { index += 1 }.buttonStyle(GlowButton(primary: true))
+                } else {
+                    Text("Session complete").font(.system(.largeTitle, design: .serif))
+                    Text("Log the planned \(plan.minutes) minutes to your workouts.")
+                    Button("Log session") { dismiss(); log() }.buttonStyle(GlowButton(primary: true))
+                }
+                if index > 0 { Button("Previous movement") { index -= 1 }.frame(minHeight: 44) }
+            }.padding(22)
+        }.background(NagisenBackdrop()).foregroundStyle(Theme.ink)
+        .sheet(isPresented: $resting) {
+            RecoveryTimer(next: index < moves.count ? ui(moves[index].name) : "")
         }
     }
 }

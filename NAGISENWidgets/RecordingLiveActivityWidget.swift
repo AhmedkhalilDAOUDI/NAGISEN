@@ -6,24 +6,26 @@ import WidgetKit
 struct RecordingLiveActivityWidget: Widget {
     private static let wine = Color(red: 0x8B / 255, green: 0x2B / 255, blue: 0x49 / 255)
     private static let ink = Color(red: 0xEC / 255, green: 0xE6 / 255, blue: 0xDA / 255)
-    private static let muted = Color(red: 0x8A / 255, green: 0x85 / 255, blue: 0x7E / 255)
+    private static let muted = Color(red: 0xC3 / 255, green: 0xBA / 255, blue: 0xB4 / 255)
 
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RecordingAttributes.self) { context in
             HStack(alignment: .center, spacing: 14) {
                 floatingMark(context.state, size: 46)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(context.attributes.kindName.uppercased())
+                    Text(context.state.timeOnly == true ? (context.state.pausedSeconds == nil ? "NAGISEN" : String(localized: "Paused")) : context.attributes.kindName.uppercased())
                         .font(.caption2.weight(.semibold)).foregroundStyle(Self.muted)
                     time(context.state).font(.system(size: 32, design: .serif)).monospacedDigit()
                 }
                 Spacer()
-                stat(context.state.kilometres.formatted(.number.precision(.fractionLength(2))), "km")
-                stat(context.state.pace, context.state.pausedSeconds == nil ? "" : String(localized: "paused"))
+                if context.state.timeOnly != true {
+                    stat(context.state.kilometres.formatted(.number.precision(.fractionLength(2))), "km")
+                    stat(context.state.pace, context.state.pausedSeconds == nil ? "" : String(localized: "paused"))
+                }
             }
             .foregroundStyle(Self.ink)
             .padding(18)
-            .activityBackgroundTint(Color(red: 0.035, green: 0.03, blue: 0.035))
+            .activityBackgroundTint(Color(red: 0.11, green: 0.106, blue: 0.117))
             .activitySystemActionForegroundColor(Self.ink)
         } dynamicIsland: { context in
             DynamicIsland {
@@ -31,18 +33,24 @@ struct RecordingLiveActivityWidget: Widget {
                     time(context.state).font(.system(size: 24, design: .serif)).monospacedDigit().foregroundStyle(Self.ink)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text("\(context.state.kilometres.formatted(.number.precision(.fractionLength(2)))) km")
-                        .font(.system(size: 24, design: .serif)).monospacedDigit().foregroundStyle(Self.ink)
+                    if context.state.timeOnly != true {
+                        Text("\(context.state.kilometres.formatted(.number.precision(.fractionLength(2)))) km")
+                            .font(.system(size: 24, design: .serif)).monospacedDigit().foregroundStyle(Self.ink)
+                    }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(context.state.pausedSeconds == nil ? context.state.pace : String(localized: "Paused"))
+                    Text(context.state.pausedSeconds == nil ? (context.state.timeOnly == true ? "" : context.state.pace) : String(localized: "Paused"))
                         .font(.caption).foregroundStyle(Self.muted)
                 }
             } compactLeading: {
                 floatingMark(context.state, size: 22)
             } compactTrailing: {
-                Text(context.state.kilometres.formatted(.number.precision(.fractionLength(1))))
-                    .monospacedDigit().foregroundStyle(Self.ink)
+                if context.state.timeOnly == true {
+                    time(context.state).monospacedDigit().frame(maxWidth: 58)
+                } else {
+                    Text(context.state.kilometres.formatted(.number.precision(.fractionLength(1))))
+                        .monospacedDigit().foregroundStyle(Self.ink)
+                }
             } minimal: {
                 floatingMark(context.state, size: 20)
             }
@@ -51,11 +59,23 @@ struct RecordingLiveActivityWidget: Widget {
 
     /// The NAGISEN sun drifting up and down with every tick, glowing a little brighter at the top.
     private func floatingMark(_ state: RecordingAttributes.ContentState, size: CGFloat) -> some View {
-        let up = state.frame % 2 == 0
-        return NagisenMark(breath: up ? 1 : 0.2, ink: Self.ink, accent: Self.wine)
-            .frame(width: size, height: size)
-            .offset(y: up ? -size * 0.22 : size * 0.22)
-            .animation(.easeInOut(duration: 2.2), value: state.frame)
+        RecordingMark(size: size, frame: state.frame, ink: Self.ink, accent: Self.wine)
+    }
+
+    private struct RecordingMark: View {
+        @Environment(\.accessibilityReduceMotion) private var still
+        let size: CGFloat
+        let frame: Int
+        let ink: Color
+        let accent: Color
+
+        var body: some View {
+            let up = frame % 2 == 0
+            NagisenMark(breath: still || up ? 1 : 0.2, ink: ink, accent: accent)
+                .frame(width: size, height: size)
+                .offset(y: still ? 0 : up ? -size * 0.22 : size * 0.22)
+                .animation(still ? nil : .easeInOut(duration: 2.2), value: frame)
+        }
     }
 
     @ViewBuilder

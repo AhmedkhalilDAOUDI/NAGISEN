@@ -114,6 +114,11 @@ private struct DominoIcon: View {
 struct WorkoutMusicView: View {
     @EnvironmentObject private var store: NutritionStore
     @AppStorage("nagisen.sideQuest.leftDay") private var leftQuestDay = ""
+    @EnvironmentObject private var hybrid: HybridJournal
+    @State private var showHybrid = false
+    @State private var planSession = false
+    @State private var recordSession = false
+    @State private var recovery = false
     @State private var showingAdd = false
     @State private var selectedQuest: ChallengeQuest?
     @State private var observedEarnedIDs: Set<String>?
@@ -150,7 +155,6 @@ struct WorkoutMusicView: View {
                 left.kilograms == right.kilograms ? left.reps < right.reps : left.kilograms < right.kilograms
             }
     }
-    private var trackedLiftCount: Int { Set(store.strengthRecords.map { $0.exercise.lowercased() }).count }
 
     private func shufflePack() {
         let key = store.dayKey(.now)
@@ -264,66 +268,74 @@ struct WorkoutMusicView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showNextAward() }
     }
 
+    private var trainingHeader: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            NagisenPageHeading(kicker: "NAGISEN MOVE", title: "Workouts", subtitle: "")
+            HStack {
+                ForEach(0..<7, id: \.self) { i in
+                    let calendar = Calendar.current
+                    let start = calendar.dateInterval(of: .weekOfYear, for: .now)?.start ?? .now
+                    let day = calendar.date(byAdding: .day, value: i, to: start) ?? start
+                    let trained = store.workouts.contains { calendar.isDate($0.date, inSameDayAs: day) }
+                        || hybrid.archive.history.contains { calendar.isDate($0.date, inSameDayAs: day) }
+                    VStack {
+                        Text(day.formatted(.dateTime.weekday(.narrow))).font(.caption).foregroundStyle(Theme.muted)
+                        Text(day.formatted(.dateTime.day())).font(.subheadline).frame(width: 34, height: 34)
+                            .foregroundStyle(calendar.isDateInToday(day) ? .white : Theme.ink)
+                            .background(calendar.isDateInToday(day) ? Theme.accent : .clear, in: Circle())
+                        Circle().fill(trained ? Theme.red : .clear).frame(width: 4, height: 4)
+                    }.frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(day.formatted(date: .complete, time: .omitted))
+                    .accessibilityValue(trained ? "Training logged" : "No workouts")
+                }
+            }
+            Divider()
+            Button { showHybrid = true } label: {
+                HStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("HYBRID TRAINING").font(.caption2.weight(.semibold)).nagisenTracking(1.4)
+                        Text("HYROX").font(.system(.largeTitle, design: .serif))
+                        Text(hybrid.archive.draft == nil ? "Practice log" : "Resume draft")
+                            .font(.subheadline).foregroundStyle(Theme.muted)
+                    }.layoutPriority(1)
+                    Afterglow(.ribbon).frame(height: 140).padding(.trailing, -24)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("HYROX training")
+            HStack {
+                Button("Plan session") { planSession.toggle(); recordSession = false; recovery = false }
+                    .buttonStyle(GlowButton())
+                Button { recordSession.toggle(); planSession = false; recovery = false } label: {
+                    Label("Record", systemImage: "play")
+                }.buttonStyle(GlowButton(primary: true))
+            }
+            if planSession { SessionPickerCard { sessionType = $0 } }
+            if recordSession { RecordCard() }
+            VStack(spacing: 0) {
+                Button { showHybrid = true } label: { GlowRow(title: "HYROX training", detail: "Practice log", icon: "calendar") }
+                NavigationLink { WorkoutSplitEditorView() } label: { GlowRow(title: "Training split", detail: store.workoutSplit?.focus(on: .now) ?? "", icon: "calendar.badge.clock") }
+                NavigationLink { PersonalRecordsView() } label: {
+                    GlowRow(title: "Personal records", detail: featuredRecord?.exercise ?? "", icon: "dumbbell")
+                }
+                NavigationLink { ActivityRecordsView() } label: { GlowRow(title: "Goals & routes", icon: "map") }
+                Button { recovery.toggle(); planSession = false; recordSession = false } label: {
+                    GlowRow(title: "Rest timer & games", detail: "3 min", icon: "timer")
+                }
+            }.buttonStyle(.plain)
+        }
+        .fullScreenCover(isPresented: $showHybrid) { HybridTrainingView() }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 23) {
-                    NagisenPageHeading(kicker: String(localized: "NAGISEN MOVE"), title: String(localized: "Keep moving"),
-                                       subtitle: Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                    trainingHeader
+                    if recovery { RestGameCard() }
 
-                    SessionPickerCard { sessionType = $0 }
-
-                    RecordCard()
-
-                    RestGameCard()
-
-                    NavigationLink {
-                        PersonalRecordsView()
-                    } label: {
-                        HStack(spacing: 14) {
-                            Image(systemName: "dumbbell.fill")
-                                .font(.title2)
-                                .foregroundStyle(Theme.red)
-                                .frame(width: 32)
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("PERSONAL RECORDS")
-                                    .font(.caption2.weight(.semibold)).nagisenTracking(1.6)
-                                    .foregroundStyle(Theme.muted)
-                                if let featuredRecord {
-                                    Text("\(featuredRecord.exercise) · \(featuredRecord.kilograms.formatted(.number.precision(.fractionLength(0...1)))) kg × \(featuredRecord.reps)")
-                                        .font(.system(size: 19, design: .serif))
-                                        .lineLimit(2)
-                                    Text("\(trackedLiftCount) lifts tracked")
-                                        .font(.caption)
-                                        .foregroundStyle(Theme.muted)
-                                } else {
-                                    Text("Track your best lifts")
-                                        .font(.system(size: 19, design: .serif))
-                                    Text("Add your first PR")
-                                        .font(.caption)
-                                        .foregroundStyle(Theme.muted)
-                                }
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right")
-                                .font(.caption)
-                                .foregroundStyle(Theme.muted)
-                        }
-                        .foregroundStyle(Theme.ink)
-                        .padding(18)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .nagisenGlass(in: RoundedRectangle(cornerRadius: 20), tint: Theme.surface.opacity(0.20))
+                    if store.workoutSplit != nil {
+                        NavigationLink { WorkoutSplitEditorView() } label: { workoutSplitCard }.buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Personal records, \(trackedLiftCount) lifts tracked")
-
-                    NavigationLink {
-                        WorkoutSplitEditorView()
-                    } label: {
-                        workoutSplitCard
-                    }
-                    .buttonStyle(.plain)
-
                     GymsNearbyCard()
 
                     VStack(alignment: .leading, spacing: 15) {

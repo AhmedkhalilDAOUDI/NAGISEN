@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct NAGISENApp: App {
+    @StateObject private var hybrid = HybridJournal()
     @StateObject private var store = NutritionStore()
     @StateObject private var health = HealthManager()
     @StateObject private var community = CommunityCloud()
@@ -27,6 +28,7 @@ struct NAGISENApp: App {
                 .environment(\.layoutDirection, language.layoutDirection)
                 .environmentObject(store)
                 .environmentObject(health)
+                .environmentObject(hybrid)
                 .environmentObject(community)
                 .environmentObject(feed)
                 .onOpenURL { url in feed.handle(url: url) }

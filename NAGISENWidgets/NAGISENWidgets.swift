@@ -2,17 +2,17 @@ import SwiftUI
 import WidgetKit
 
 private enum Palette {
-    static let background = Color(red: 0.12, green: 0.12, blue: 0.13)
+    static let background = Color(red: 0.11, green: 0.106, blue: 0.117)
     static let surface = Color(red: 0.18, green: 0.18, blue: 0.19)
     static let burgundy = Color(red: 0.54, green: 0.16, blue: 0.28)
-    static let rose = Color(red: 0.76, green: 0.38, blue: 0.47)
-    static let beige = Color(red: 0.91, green: 0.83, blue: 0.72)
+    static let rose = Color(red: 0.91, green: 0.63, blue: 0.70)
+    static let beige = Color(red: 0.96, green: 0.93, blue: 0.88)
     static let muted = Color(red: 0.67, green: 0.66, blue: 0.67)
 }
 
 private struct SnapshotEntry: TimelineEntry {
     let date: Date
-    let snapshot: NAGISENWidgetSnapshot
+    let snapshot: NAGISENWidgetSnapshot?
 }
 
 private struct SnapshotProvider: TimelineProvider {
@@ -26,7 +26,8 @@ private struct SnapshotProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
         let now = Date.now
-        let next = Calendar.current.date(byAdding: .minute, value: 30, to: now) ?? now.addingTimeInterval(1800)
+        let midnight = Calendar.current.dateInterval(of: .day, for: now)?.end ?? .distantFuture
+        let next = min(midnight, now.addingTimeInterval(1800))
         completion(Timeline(entries: [SnapshotEntry(date: now, snapshot: .load())], policy: .after(next)))
     }
 }
@@ -38,14 +39,14 @@ private struct Ring: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(color.opacity(0.18), lineWidth: 11)
+            Image(icon.isEmpty ? "GlowRing" : "GlowSurge").resizable().scaledToFit()
+                .scaleEffect(icon.isEmpty ? 1.28 : 1).blendMode(.screen).accessibilityHidden(true)
+            Circle().stroke(color.opacity(0.18), lineWidth: 2)
             Circle()
                 .trim(from: 0, to: min(max(fraction, 0), 1))
-                .stroke(color, style: StrokeStyle(lineWidth: 11, lineCap: .round))
+                .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            if !icon.isEmpty {
-                Image(systemName: icon).font(.title2).foregroundStyle(color)
-            }
+
         }
     }
 }
@@ -58,12 +59,12 @@ private struct WaterWidgetView: View {
             HStack {
                 Image(systemName: "drop.fill").foregroundStyle(Palette.rose)
                 Spacer()
-                Text("水 · WATER").font(.system(size: 10, weight: .bold)).tracking(1.1)
+                Text("HYDRATION").font(.system(size: 10, weight: .bold)).tracking(1.1)
                     .foregroundStyle(Palette.beige)
             }
             Spacer(minLength: 0)
             Text(value.water.formatted())
-                .font(.system(size: 34, weight: .semibold, design: .rounded))
+                .font(.system(size: 34, weight: .regular, design: .serif))
                 .minimumScaleFactor(0.7).lineLimit(1)
             Text("of \(value.waterGoal.formatted()) mL")
                 .font(.caption).foregroundStyle(Palette.muted)
@@ -78,7 +79,11 @@ private struct WaterWidgetView: View {
         }
         .padding(16)
         .foregroundStyle(.white)
-        .containerBackground(Palette.background, for: .widget)
+        .containerBackground(for: .widget) {
+            Palette.background.overlay(alignment: .bottom) {
+                Image("GlowSea").resizable().scaledToFill().blendMode(.screen).opacity(0.62)
+            }
+        }
     }
 }
 
@@ -96,7 +101,7 @@ private struct BalanceWidgetView: View {
                          color: Palette.rose, icon: "")
                     VStack(spacing: 0) {
                         Text(abs(value.calorieGoal - value.calories).formatted())
-                            .font(.system(size: 20, weight: .bold, design: .rounded))
+                            .font(.system(size: 20, weight: .regular, design: .serif))
                         Text(value.calories <= value.calorieGoal ? "LEFT" : "OVER")
                             .font(.system(size: 9, weight: .bold)).tracking(1)
                     }
@@ -194,7 +199,7 @@ private struct ActivityWidgetView: View {
                 Text("MOVEMENT")
                     .font(.system(size: 10, weight: .bold)).tracking(1.5)
                     .foregroundStyle(Palette.beige)
-                activity("MOVE", value.moveCalories.map { "\($0) / \(value.moveGoalCalories.map { String($0) } ?? "—") kcal" } ?? "—")
+                activity("ACTIVE ENERGY", value.moveCalories.map { "\($0) / \(value.moveGoalCalories.map { String($0) } ?? "—") kcal" } ?? "—")
                 activity("STEPS", value.steps.map { $0.formatted() } ?? "—")
                 activity("DISTANCE", value.distanceKilometers.map { String(format: "%.1f km", $0) } ?? "—")
             }
@@ -208,14 +213,38 @@ private struct ActivityWidgetView: View {
     private func activity(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(title).font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.muted)
-            Text(value).font(.system(size: 16, weight: .semibold, design: .rounded))
+            Text(value).font(.system(size: 16, weight: .regular, design: .serif))
+        }
+    }
+}
+
+private struct UnavailableWidget: View {
+    let title: String
+    let art: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.system(.headline, design: .serif))
+            Text("No data for today").font(.caption).foregroundStyle(Palette.muted)
+        }
+        .foregroundStyle(Palette.beige).padding(10)
+        .containerBackground(for: .widget) {
+            Palette.background.overlay {
+                Image(art).resizable().scaledToFit().blendMode(.screen).opacity(0.27)
+            }
         }
     }
 }
 
 private struct WaterWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "NAGISENWater", provider: SnapshotProvider()) { WaterWidgetView(value: $0.snapshot) }
+        StaticConfiguration(kind: "NAGISENWater", provider: SnapshotProvider()) { entry in
+            if let value = entry.snapshot {
+                WaterWidgetView(value: value)
+            } else {
+                UnavailableWidget(title: "Hydration", art: "GlowSea")
+            }
+        }
             .configurationDisplayName("NAGISEN Water")
             .description("Today's water against your target.")
             .supportedFamilies([.systemSmall])
@@ -224,7 +253,13 @@ private struct WaterWidget: Widget {
 
 private struct BalanceWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "NAGISENBalance", provider: SnapshotProvider()) { BalanceWidgetView(value: $0.snapshot) }
+        StaticConfiguration(kind: "NAGISENBalance", provider: SnapshotProvider()) { entry in
+            if let value = entry.snapshot {
+                BalanceWidgetView(value: value)
+            } else {
+                UnavailableWidget(title: "Balance", art: "GlowRing")
+            }
+        }
             .configurationDisplayName("NAGISEN Balance")
             .description("Calories and the last seven logged days.")
             .supportedFamilies([.systemMedium])
@@ -233,7 +268,13 @@ private struct BalanceWidget: Widget {
 
 private struct MacroWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "NAGISENMacros", provider: SnapshotProvider()) { MacroWidgetView(value: $0.snapshot) }
+        StaticConfiguration(kind: "NAGISENMacros", provider: SnapshotProvider()) { entry in
+            if let value = entry.snapshot {
+                MacroWidgetView(value: value)
+            } else {
+                UnavailableWidget(title: "Nutrition", art: "GlowRing")
+            }
+        }
             .configurationDisplayName("NAGISEN Nutrition")
             .description("Your logged protein, carbs, and fat.")
             .supportedFamilies([.systemSmall])
@@ -242,9 +283,15 @@ private struct MacroWidget: Widget {
 
 private struct ActivityWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "NAGISENActivity", provider: SnapshotProvider()) { ActivityWidgetView(value: $0.snapshot) }
+        StaticConfiguration(kind: "NAGISENActivity", provider: SnapshotProvider()) { entry in
+            if let value = entry.snapshot {
+                ActivityWidgetView(value: value)
+            } else {
+                UnavailableWidget(title: "Movement", art: "GlowSurge")
+            }
+        }
             .configurationDisplayName("NAGISEN Movement")
-            .description("Move calories, steps, and distance from Apple Health.")
+            .description("Active energy, steps, and distance from Apple Health.")
             .supportedFamilies([.systemMedium])
     }
 }

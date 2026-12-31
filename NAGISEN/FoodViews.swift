@@ -60,7 +60,21 @@ struct LogFoodView: View {
                 NagisenHeader(editing == nil ? "Log food" : "Edit food",
                               subtitle: editing == nil ? String(localized: "Add it to your day.") : String(localized: "Change the amount or the meal."),
                               onBack: { dismiss() })
-                Text(selectedFood.name).font(.system(size: 26, design: .serif))
+                HStack {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(selectedFood.name).font(.system(.title, design: .serif))
+                        if let servings = effectiveServings {
+                            Text("\(Int((Double(selectedFood.calories) * servings).rounded())) kcal")
+                                .font(.system(.largeTitle, design: .serif))
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    let title = selectedFood.name.lowercased()
+                    if ["fig", "figs", "fresh figs", "figue", "figues", "تين"].contains(title) {
+                        Image("GlowFig").resizable().scaledToFit().frame(maxWidth: 138).accessibilityHidden(true)
+                    } else if ["pomegranate", "pomegranate seeds", "grenade", "رمان"].contains(title) {
+                        Image("GlowFruit").resizable().scaledToFit().frame(maxWidth: 146).accessibilityHidden(true)
+                    }
+                }
                 Text([selectedFood.brand, selectedFood.serving].filter { !$0.isEmpty }.joined(separator: " · "))
                     .foregroundStyle(Theme.muted)
                 if let source = selectedFood.source {

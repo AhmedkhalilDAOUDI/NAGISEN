@@ -3,6 +3,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 struct ProfileView: View {
+    @AppStorage("nagisen.stillArtwork") private var stillArtwork = false
     @EnvironmentObject private var store: NutritionStore
     @AppStorage(AppLanguage.storageKey) private var languageCode = AppLanguage.system.rawValue
     @EnvironmentObject private var community: CommunityCloud
@@ -172,7 +173,7 @@ struct ProfileView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    NagisenHeader("Settings", subtitle: String(localized: "Your account and your app."), symbol: "xmark", onBack: { dismiss() })
+                    NagisenHeader("Profile", subtitle: String(localized: "Settings"), symbol: "xmark", onBack: { dismiss() })
                     if store.storageRecoveryNeeded {
                         Text("NAGISEN could not read part of your local history. Restore a recent backup below before logging new data.")
                             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.accentText)
@@ -207,6 +208,10 @@ struct ProfileView: View {
                                       options: [(AppearanceMode.system, String(localized: "Match iPhone")),
                                                 (.light, String(localized: "Light")), (.dark, String(localized: "Dark"))])
                             .frame(minHeight: 52)
+                        Divider().overlay(Theme.line)
+                        Toggle("Keep artwork still", isOn: $stillArtwork)
+                            .frame(minHeight: 52)
+                            .accessibilityHint("Artwork also stays still when Reduce Motion is on.")
                     }
                     .softCardStyle()
 

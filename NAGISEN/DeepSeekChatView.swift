@@ -304,8 +304,7 @@ struct DeepSeekChatView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 HStack(alignment: .top, spacing: 8) {
-                    NagisenPageHeading(kicker: String(localized: "NAGISEN AI"), title: String(localized: "Your coach"),
-                                       subtitle: String(localized: "A space to think things through."))
+                    NagisenPageHeading(kicker: "NAGISEN", title: "Coach", subtitle: "")
                     if !chat.messages.isEmpty {
                         headerButton("square.and.pencil", label: String(localized: "New chat")) {
                             chat.clearHistory(); composerFocused = false
@@ -326,12 +325,20 @@ struct DeepSeekChatView: View {
                             }
                             ForEach(chat.messages) { message in
                                 Group {
-                                    if message.role == "user" { userMessage(message) } else { coachMessage(message) }
+                                    if message.role == "user" { userMessage(message) } else {
+                                        if message.id == chat.messages.last?.id && !chat.isSending {
+                                            Afterglow(.answer).frame(height: 164)
+                                        }
+                                        coachMessage(message)
+                                    }
                                 }
                                 .id(message.id)
                             }
                             if chat.isSending {
-                                ThinkingDots().padding(.leading, 2).id("thinking")
+                                VStack {
+                                    Afterglow(.think).frame(height: 158)
+                                    Text("Considering").font(.caption.weight(.medium)).foregroundStyle(Theme.accentText)
+                                }.id("thinking")
                             }
                             if let error = chat.errorMessage {
                                 Label(error, systemImage: "exclamationmark.circle")
@@ -382,7 +389,8 @@ struct DeepSeekChatView: View {
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("What's on your mind?")
+                Afterglow(.coach).frame(width: 248, height: 248).frame(maxWidth: .infinity)
+                Text("What's on your mind?").frame(maxWidth: .infinity)
                     .font(.system(.title, design: .serif))
                 Text(useContext ? "I can see today's logs, goals and recent training."
                                 : "Ask about food, training, recovery or anything else.")
@@ -645,28 +653,5 @@ struct DeepSeekChatView: View {
         }
         if !recentTraining.isEmpty { parts.append("Recent NAGISEN workouts: \(recentTraining).") }
         return parts.joined(separator: " ")
-    }
-}
-
-/// Three dots that breathe while the coach writes; still when Reduce Motion is on.
-private struct ThinkingDots: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var breathing = false
-
-    var body: some View {
-        HStack(spacing: 6) {
-            ForEach(0..<3, id: \.self) { index in
-                Circle()
-                    .fill(Theme.accentText)
-                    .frame(width: 6, height: 6)
-                    .opacity(reduceMotion ? 0.6 : (breathing ? 1 : 0.25))
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.7).repeatForever().delay(Double(index) * 0.2),
-                               value: breathing)
-            }
-        }
-        .padding(.vertical, 6)
-        .onAppear { breathing = true }
-        .accessibilityElement()
-        .accessibilityLabel("Your coach is writing")
     }
 }

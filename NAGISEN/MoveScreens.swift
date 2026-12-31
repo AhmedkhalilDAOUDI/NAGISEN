@@ -257,11 +257,55 @@ struct ActivitySegmentsSection: View {
 
 // MARK: - Goals, training load, heatmap
 
+private struct RunningWeek: View {
+    @EnvironmentObject private var store: NutritionStore
+    @State private var measure: ActivityGoal.Measure = .kilometres
+
+    var body: some View {
+        let goal = store.activityGoals.first { $0.period == .week && $0.kind == .run && $0.measure == measure }
+        let runs = store.activities.filter {
+            $0.kind == .run && Calendar.current.isDate($0.start, equalTo: .now, toGranularity: .weekOfYear)
+        }.sorted { $0.start > $1.start }
+        let done = measure == .kilometres ? runs.reduce(0) { $0 + $1.distance } / 1000 : Double(runs.count)
+        let unit = measure == .kilometres ? "km" : "runs"
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Running this week").font(.system(.title, design: .serif)).accessibilityAddTraits(.isHeader)
+            Picker("Running progress", selection: $measure) {
+                Text("Distance").tag(ActivityGoal.Measure.kilometres)
+                Text("Runs").tag(ActivityGoal.Measure.activities)
+            }.pickerStyle(.segmented)
+            HStack(alignment: .firstTextBaseline) {
+                Text(done.formatted(.number.precision(.fractionLength(0...2))))
+                    .font(.system(.largeTitle, design: .serif))
+                if let goal {
+                    Text("of \(goal.target.formatted()) \(unit)").foregroundStyle(Theme.muted)
+                    Spacer()
+                    Text((done / max(goal.target, 0.001)).formatted(.percent.precision(.fractionLength(0))))
+                        .foregroundStyle(Theme.accentText)
+                } else { Text(unit) }
+            }
+            WeeklyLandscape()
+            if let goal {
+                ProgressView(value: min(done, goal.target), total: max(0.001, goal.target)).tint(Theme.accentText)
+                Text(done >= goal.target ? "Goal reached" : "\((goal.target - done).formatted(.number.precision(.fractionLength(0...3)))) \(unit) left")
+                    .font(.subheadline)
+            } else { Text("Add a weekly running goal below to track a target.").font(.footnote).foregroundStyle(Theme.muted) }
+            ForEach(runs) { run in
+                NavigationLink { ActivityDetailView(activity: run) } label: {
+                    GlowRow(title: run.start.formatted(date: .abbreviated, time: .shortened),
+                            detail: (run.distance / 1000).formatted(.number.precision(.fractionLength(2))) + " km")
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+}
+
 struct GoalsSection: View {
     @EnvironmentObject private var store: NutritionStore
     @State private var adding = false
 
     var body: some View {
+        RunningWeek()
         NagisenSection("Goals") {
             if store.activityGoals.isEmpty {
                 Text("Set a weekly or monthly target, like 20 km a week or 3 runs a week.")
