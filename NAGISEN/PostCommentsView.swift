@@ -220,6 +220,6 @@ struct PostCommentsView: View {
             .padding(.vertical, 4)
         }
         .foregroundStyle(Theme.ink)
-        .background(Theme.paper)
+        .background(NagisenBackdrop())
     }
 }

@@ -172,7 +172,6 @@ struct RecordActivityView: View {
             }
             .padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 28)
             .frame(maxWidth: .infinity)
-            .background(Theme.paper)
         }
         .ignoresSafeArea(edges: .top)
         .foregroundStyle(Theme.ink)

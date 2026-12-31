@@ -41,11 +41,25 @@ import XCTest
         (view as? ParticleView).map { [$0] } ?? view.subviews.flatMap(particles)
     }
 
-    private func picture(of window: UIWindow) -> Data? {
-        UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
-        }.pngData()
+    private func pixels(_ image: CGImage?) throws -> [UInt8] {
+        let image = try XCTUnwrap(image)
+        var data = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let context = CGContext(data: &data, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        context?.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return data
     }
+
+    private func picture(of window: UIWindow) throws -> [UInt8] {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return try pixels(UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+        }.cgImage)
+    }
+
+    /// The largest step any colour takes between two pictures, out of 255.
+    private func change(_ a: [UInt8], _ b: [UInt8]) -> Int { zip(a, b).reduce(0) { max($0, abs(Int($1.0) - Int($1.1))) } }
 
     // MARK: Motion
 
@@ -123,17 +137,18 @@ import XCTest
                 }
             }.environment(\._accessibilityReduceMotion, reduceMotion))
             try await pause(0.8)
-            let views = particles(in: window), before = views.map(\.drawn), first = picture(of: window)
+            let views = particles(in: window), before = views.map(\.drawn), first = try picture(of: window)
             try await pause(0.6)
-            let after = views.map(\.drawn), second = picture(of: window)
+            let after = views.map(\.drawn), moved = change(first, try picture(of: window))
             if reduceMotion || keepStill {
                 XCTAssertEqual(views.count, 1, "\(name): the forms rest as plates, and only the filament keeps a frame")
                 XCTAssertEqual(before, after, "\(name): nothing is drawn again")
-                XCTAssertEqual(first, second, "\(name): nothing on the screen changes")
+                // iOS rounds the plates' blending by a step or two from one snapshot to the next.
+                XCTAssertLessThanOrEqual(moved, 3, "\(name): nothing on the screen changes")
             } else {
                 XCTAssertEqual(views.count, forms.count + 1)
                 XCTAssertTrue(zip(before, after).allSatisfy { $1 > $0 + 0.3 }, "every form keeps being drawn")
-                XCTAssertNotEqual(first, second)
+                XCTAssertGreaterThan(moved, 60, "and it shows")
             }
         }
     }
@@ -187,8 +202,22 @@ import XCTest
 
     // MARK: Rest
 
+    private final class Covers: ObservableObject {
+        @Published var sheet = false
+        @Published var veil = false
+    }
+
+    private struct Covered: View {
+        @ObservedObject var covers: Covers
+        var body: some View {
+            ZStack { NagisenBackdrop(); Afterglow(.ring).frame(height: 200) }
+                .sheet(isPresented: $covers.sheet) { Theme.paper }
+                .fullScreenCover(isPresented: $covers.veil) { Color.clear.presentationBackground(.black.opacity(0.5)) }
+        }
+    }
+
     func testGrainsRestWhileNobodyCanSeeThem() async throws {
-        let window = try show(ZStack { NagisenBackdrop(); Afterglow(.ring).frame(height: 200) })
+        let covers = Covers(), window = try show(Covered(covers: covers))
         try await pause(0.5)
         let views = particles(in: window)
         XCTAssertEqual(views.count, 2)
@@ -204,17 +233,22 @@ import XCTest
         XCTAssertGreaterThan(field.time, stopped)
         XCTAssertLessThan(field.time, stopped + 0.4, "and goes on from where it was")
 
-        let cover = UIViewController()
-        cover.modalPresentationStyle = .overFullScreen
-        cover.view.backgroundColor = .black
-        window.rootViewController?.present(cover, animated: false)
-        try await pause(0.3)
-        let covered = views.map(\.drawn)
+        covers.sheet = true
+        try await pause(1)
+        let hidden = views.map(\.drawn)
         try await pause(0.4)
-        XCTAssertEqual(views.map(\.drawn), covered, "nothing is drawn behind a full cover")
-        cover.dismiss(animated: false)
-        try await pause(0.3)
-        XCTAssertTrue(zip(covered, views.map(\.drawn)).allSatisfy { $1 > $0 }, "and it is alive again afterwards")
+        XCTAssertEqual(views.map(\.drawn), hidden, "nothing is drawn behind a sheet")
+        covers.sheet = false
+        try await pause(1)
+        XCTAssertTrue(zip(hidden, views.map(\.drawn)).allSatisfy { $1 > $0 + 0.5 }, "and it is alive again afterwards")
+
+        covers.veil = true
+        try await pause(1)
+        XCTAssertNotNil(window.rootViewController?.presentedViewController)
+        let veiled = views.map(\.drawn)
+        try await pause(0.4)
+        XCTAssertTrue(zip(veiled, views.map(\.drawn)).allSatisfy { $1 > $0 + 0.2 }, "a page that shows through its cover stays alive")
+        window.rootViewController?.dismiss(animated: false)
     }
 
     // MARK: Legibility and exports
@@ -266,23 +300,18 @@ import XCTest
 
     /// An image can't hold live grains, so a card is exported with the plate it was approved with.
     func testExportedCardsKeepTheApprovedRibbon() throws {
-        func pixels(_ view: some View) throws -> [UInt8] {
-            let image = try XCTUnwrap(ImageRenderer(content: view.frame(width: 360, height: 450).environment(\.colorScheme, .dark)).cgImage)
-            var data = [UInt8](repeating: 0, count: 360 * 450 * 4)
-            let context = CGContext(data: &data, width: 360, height: 450, bitsPerComponent: 8, bytesPerRow: 1440,
-                                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-            context?.draw(image, in: CGRect(x: 0, y: 0, width: 360, height: 450))
-            return data
+        func export(_ view: some View) throws -> [UInt8] {
+            try pixels(ImageRenderer(content: view.frame(width: 360, height: 450).environment(\.colorScheme, .dark)).cgImage)
         }
         func difference(_ a: [UInt8], _ b: [UInt8]) -> Double {
             zip(a, b).reduce(0.0) { $0 + abs(Double($1.0) - Double($1.1)) } / Double(a.count)
         }
         let paper = Color(red: 0.11, green: 0.106, blue: 0.117)
-        let approved = try pixels(paper.overlay(alignment: .bottomTrailing) {
+        let approved = try export(paper.overlay(alignment: .bottomTrailing) {
             Image("GlowRibbon").resizable().scaledToFit().blendMode(.screen).opacity(0.42)
         })
-        let card = try pixels(CardBackground(photo: nil).environment(\.exportsStill, true))
+        let card = try export(CardBackground(photo: nil).environment(\.exportsStill, true))
         XCTAssertLessThan(difference(card, approved), 0.1)
-        XCTAssertGreaterThan(difference(card, try pixels(paper)), 1, "the ribbon is on the card")
+        XCTAssertGreaterThan(difference(card, try export(paper)), 1, "the ribbon is on the card")
     }
 }

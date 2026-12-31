@@ -1171,7 +1171,7 @@ private struct AddWorkoutView: View {
                 dismiss()
             }
             .padding(.horizontal, 20).padding(.vertical, 10)
-            .background(Theme.paper)
+            .background(NagisenBackdrop())
         }
     }
 }
