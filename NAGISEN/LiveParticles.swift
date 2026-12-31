@@ -461,9 +461,9 @@ final class ParticleView: UIView {
         let root = window.layer.presentation() ?? window.layer
         let seen = (layer.presentation() ?? layer).convert(canvas.frame, to: root).intersection(window.bounds)
         guard !seen.isEmpty else { return false }
-        // Over full screen means the page shows through, as it does behind a celebration.
-        guard let cover = page?.presentedViewController, cover.modalPresentationStyle != .overFullScreen,
-              let sheet = cover.viewIfLoaded, sheet.window === window else { return true }
+        // A full-screen cover without a colour of its own lets the page through, as a celebration does.
+        guard let cover = page?.presentedViewController, let sheet = cover.viewIfLoaded, sheet.window === window,
+              cover.modalPresentationStyle != .overFullScreen || sheet.backgroundColor != nil else { return true }
         return !(sheet.layer.presentation() ?? sheet.layer).convert(sheet.bounds, to: root).insetBy(dx: -1, dy: -1).contains(seen)
     }
 

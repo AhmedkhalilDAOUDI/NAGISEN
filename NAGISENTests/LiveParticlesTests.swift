@@ -204,6 +204,7 @@ import XCTest
 
     private final class Covers: ObservableObject {
         @Published var sheet = false
+        @Published var cover = false
         @Published var veil = false
     }
 
@@ -212,6 +213,7 @@ import XCTest
         var body: some View {
             ZStack { NagisenBackdrop(); Afterglow(.ring).frame(height: 200) }
                 .sheet(isPresented: $covers.sheet) { Theme.paper }
+                .fullScreenCover(isPresented: $covers.cover) { Theme.paper.ignoresSafeArea() }
                 .fullScreenCover(isPresented: $covers.veil) { Color.clear.presentationBackground(.black.opacity(0.5)) }
         }
     }
@@ -233,14 +235,16 @@ import XCTest
         XCTAssertGreaterThan(field.time, stopped)
         XCTAssertLessThan(field.time, stopped + 0.4, "and goes on from where it was")
 
-        covers.sheet = true
-        try await pause(1)
-        let hidden = views.map(\.drawn)
-        try await pause(0.4)
-        XCTAssertEqual(views.map(\.drawn), hidden, "nothing is drawn behind a sheet")
-        covers.sheet = false
-        try await pause(1)
-        XCTAssertTrue(zip(hidden, views.map(\.drawn)).allSatisfy { $1 > $0 + 0.5 }, "and it is alive again afterwards")
+        for (name, cover) in [("sheet", \Covers.sheet), ("full-screen page", \.cover)] {
+            covers[keyPath: cover] = true
+            try await pause(1)
+            let hidden = views.map(\.drawn)
+            try await pause(0.4)
+            XCTAssertEqual(views.map(\.drawn), hidden, "nothing is drawn behind a \(name)")
+            covers[keyPath: cover] = false
+            try await pause(1)
+            XCTAssertTrue(zip(hidden, views.map(\.drawn)).allSatisfy { $1 > $0 + 0.5 }, "and it is alive again after a \(name)")
+        }
 
         covers.veil = true
         try await pause(1)
