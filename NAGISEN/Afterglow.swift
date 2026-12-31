@@ -3,7 +3,7 @@ import SwiftUI
 /// Particle plates rendered from the approved tour's seeded weave. The live
 /// highlight runs only while visible and leaves the data layer stationary.
 struct Afterglow: View {
-    enum Form: String { case ring, ribbon, sea, coffee, bloom, peaks, coach, think, answer, surge, sun }
+    enum Form: String, CaseIterable { case ring, ribbon, sea, coffee, bloom, peaks, coach, think, answer, surge, sun, filament }
     let form: Form
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("nagisen.stillArtwork") private var stillArtwork = false
