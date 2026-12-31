@@ -710,7 +710,7 @@ extension ParticleRenderer {
 
     // Written so that laying it over the paper gives a screen in the dark and a multiply in the light.
     fragment float4 ink(float4 at [[position]], texture2d<float> grains [[texture(0)]], constant Frame &f [[buffer(1)]]) {
-        float3 light = grains.read(uint2(at.xy)).rgb, paper = f.paper;
+        float3 light = grains.read(uint2(at.xy)).rgb, paper = f.paper, hue = float3(.213, .715, .072);
         if (f.form == surge) {
             // The plate's wine haze and contrast.
             float2 far = (at.xy / float2(f.width, f.height) - float2(.57, .42)) / .4;
@@ -722,16 +722,25 @@ extension ParticleRenderer {
             // text at 4.5:1 and icons at 3:1; single grains inside it may still sparkle.
             constexpr sampler smooth(filter::linear, mip_filter::linear);
             float3 near = grains.sample(smooth, at.xy / float2(f.width, f.height), level(3)).rgb;
-            float most = max3(near.r, near.g, near.b), limit = f.inverted == 0 ? .15 : .05;
-            light *= limit / (limit + most);
+            float most = max3(near.r, near.g, near.b), limit = .08;
+            if (f.inverted != 0) {
+                // On light paper it is the ink's darkness that counts, and there is far less to spare.
+                most = dot(saturate(2*dot(near, hue) - near), hue);
+                limit = .014;
+            }
+            light *= limit * tanh(min(most / limit, 5.0)) / max(most, 1e-4);
+            // There a loose dark grain would pass for dust.
+            if (f.inverted != 0) light *= min(1.0, .1 / max(max3(light.r, light.g, light.b), 1e-4));
         }
         // No alpha, so whatever is behind keeps all of its own light.
         if (f.inverted == 0) return float4(light * (1 - paper), 0);
         // Inverted, with its hue turned back half a circle.
         float3 left = 1 - light;
-        left = saturate(2*dot(left, float3(.213, .715, .072)) - left);
+        left = saturate(2*dot(left, hue) - left);
         float least = min3(left.r, left.g, left.b);
-        return float4(paper*(left - least), 1 - least);
+        // Ivory has a little red to spare, so the filament can glow there and not only darken.
+        float blush = f.form == filament ? min(1 - paper.r, 3*(1 - left.g)) : 0;
+        return float4(paper*(left - least) + float3(blush, 0, 0), 1 - least);
     }
     """
 }
