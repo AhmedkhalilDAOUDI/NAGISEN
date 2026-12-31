@@ -56,9 +56,12 @@ extension View {
 /// The translated form of interface text held in a String, for building other strings with it.
 func ui(_ string: String) -> String { String(localized: String.LocalizationValue(string)) }
 
+/// The paper behind every page, with the filament that runs through all of them.
 struct NagisenBackdrop: View {
+    /// The sheet of paper under the sections themselves, seen only as one gives way to the next.
+    var under = false
     var body: some View {
-        Theme.paper.ignoresSafeArea().allowsHitTesting(false)
+        Theme.paper.overlay { SectionFilament(under: under) }.ignoresSafeArea().allowsHitTesting(false)
     }
 }
 
@@ -110,7 +113,7 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            NagisenBackdrop()
+            NagisenBackdrop(under: true)
             selectedSectionView
                 .ignoresSafeArea(.container, edges: .bottom)
                 .id(section)
@@ -144,15 +147,17 @@ struct ContentView: View {
         // Someone who already has history (an update, or a restored backup) never sees setup.
         .onAppear {
             if stillArtwork || reduceMotion { showingIntro = false }
+            ParticleField.shared.travel(to: place, animated: false)
             if !onboarded && OnboardingPlan.hasHistory(store) { onboarded = true }
         }
+        .onChange(of: place) { ParticleField.shared.travel(to: place) }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardVisible = true
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardVisible = false
         }
-        .background { NagisenBackdrop() }
+        .background { Theme.paper.ignoresSafeArea() }
         .toolbarBackground(.hidden, for: .navigationBar)
         .tint(Theme.accentText)
         .preferredColorScheme(store.appearance.colorScheme)
@@ -165,6 +170,11 @@ struct ContentView: View {
                 FoodSearchView(date: context.date, initialMeal: context.meal)
             }
         }
+    }
+
+    /// Where the filament belongs: the sections in the menu's order, then the coach.
+    private var place: Int {
+        showingCoach ? MainSection.allCases.count : MainSection.allCases.firstIndex(of: section) ?? 0
     }
 
     @ViewBuilder private var selectedSectionView: some View {
@@ -341,7 +351,7 @@ private struct HomeView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                Theme.paper.ignoresSafeArea()
+                NagisenBackdrop()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(spacing: 5) {

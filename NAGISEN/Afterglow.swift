@@ -1,21 +1,18 @@
 import SwiftUI
 
-/// Particle plates rendered from the approved tour's seeded weave. The live
-/// highlight runs only while visible and leaves the data layer stationary.
+/// The approved particle forms, alive. Still artwork, exported cards and a phone without Metal get the plates
+/// they were approved as, which are the same forms at rest.
 struct Afterglow: View {
     enum Form: String, CaseIterable { case ring, ribbon, sea, coffee, bloom, peaks, coach, think, answer, surge, sun, filament }
     let form: Form
+    @ObservedObject private var field = ParticleField.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("nagisen.stillArtwork") private var stillArtwork = false
-    private var still: Bool { reduceMotion || stillArtwork }
-    @Environment(\.scenePhase) private var phase
+    @Environment(\.exportsStill) private var exportsStill
     @Environment(\.colorScheme) private var scheme
+    private var still: Bool { reduceMotion || stillArtwork || exportsStill || field.renderer == nil }
 
     init(_ form: Form) { self.form = form }
-
-    static func phase(at date: Date, reduceMotion: Bool) -> Double {
-        reduceMotion ? 0 : date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 60) * .pi / 6
-    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -23,28 +20,24 @@ struct Afterglow: View {
             let h = proxy.size.height
             let width = form == .ring ? w * 1.32 : w
             let size = artHeight(width: width, available: h)
-            TimelineView(.animation(minimumInterval: 1/15, paused: still || phase != .active)) { tick in
-                let t = Self.phase(at: tick.date, reduceMotion: still)
-                Image("Glow" + form.rawValue.capitalized)
-                    .resizable()
-                    .frame(width: width, height: size)
-                    .background(Color.black)
-                    .overlay {
-                        AngularGradient(colors: [.clear, .white.opacity(0.36), .clear, .clear, .white.opacity(0.2), .clear],
-                                        center: .center, angle: .radians(t))
-                            .blendMode(.overlay)
-                            .opacity(0.42)
-                    }
-                    .compositingGroup()
-                    .contrast(form == .surge ? 1.28 : 1)
-                    .modifier(GlowInk(light: scheme == .light))
-                    .scaleEffect(form == .surge ? 1 : 1 + 0.016 * sin(2*t))
-                    .rotationEffect(.degrees([.ring,.coach,.coffee,.answer,.bloom,.think].contains(form) ? 5 * sin(t) : 0))
-                    .position(x: w/2, y: h/2 - size * verticalOffset)
+            Group {
+                if still {
+                    Image("Glow" + form.rawValue.capitalized)
+                        .resizable()
+                        .background(Color.black)
+                        .compositingGroup()
+                        .contrast(form == .surge ? 1.28 : 1)
+                        .modifier(GlowInk(light: scheme == .light))
+                } else {
+                    LiveParticles(form: form)
+                }
             }
+            .frame(width: width, height: size)
+            .position(x: w/2, y: h/2 - size * verticalOffset)
         }
         .clipped()
-        .blendMode(scheme == .dark ? .screen : .multiply)
+        // Live grains are already drawn as light on dark paper and ink on light paper.
+        .blendMode(!still ? .normal : scheme == .dark ? .screen : .multiply)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -65,6 +58,16 @@ struct Afterglow: View {
         case .sea: 0.24
         default: 0
         }
+    }
+}
+
+private struct ExportsStill: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// Set while a view is turned into an image, which can only hold a plate.
+    var exportsStill: Bool {
+        get { self[ExportsStill.self] }
+        set { self[ExportsStill.self] = newValue }
     }
 }
 

@@ -68,7 +68,7 @@ final class ParticleRenderer {
     func draw(_ form: Afterglow.Form, at time: Double, section: Double = 0, points: Double = 1, dark: Bool,
               to target: MTLTexture, with commands: MTLCommandBuffer) {
         let look = form.look
-        guard let weave = weaves[look.weave], let light = lightTexture(target.width, target.height) else { return }
+        guard let weave = weaves[look.weave], let light = lightTexture(target.width, target.height, averaged: form == .filament) else { return }
         var frame = Self.frame(form, at: time)
         frame.count = Int32(weave.count)
         frame.width = Float(target.width)
@@ -98,6 +98,10 @@ final class ParticleRenderer {
             $0.setVertexBuffer(flow, offset: 0, index: 3)
             $0.drawPrimitives(type: .point, vertexStart: 0, vertexCount: weave.count)
         }
+        if light.mipmapLevelCount > 1, let encoder = commands.makeBlitCommandEncoder() {
+            encoder.generateMipmaps(for: light)
+            encoder.endEncoding()
+        }
         pass(target) {
             $0.setRenderPipelineState(ink)
             $0.setFragmentTexture(light, index: 0)
@@ -106,9 +110,9 @@ final class ParticleRenderer {
     }
 
     /// Frames are drawn one after another, so everything of the same size shares one light texture.
-    private func lightTexture(_ width: Int, _ height: Int) -> MTLTexture? {
+    private func lightTexture(_ width: Int, _ height: Int, averaged: Bool) -> MTLTexture? {
         if let light = lights[[width, height]] { return light }
-        let plan = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        let plan = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: averaged)
         plan.usage = [.renderTarget, .shaderRead]
         plan.storageMode = .private
         let light = device.makeTexture(descriptor: plan)
@@ -154,7 +158,7 @@ extension Afterglow.Form {
         case .answer: Look(phase: 2.2, alpha: 0.88)
         case .sun: Look(phase: 1.12, tempo: 0.65, palette: Look.honey)
         case .surge: Look(weave: 408, phase: 0.18, tempo: 0.54, aspect: 644.0 / 780)
-        case .filament: Look(weave: 230, phase: 0.4, tempo: 0.5, grain: 1.2, alpha: 0.5, palette: Look.wine)
+        case .filament: Look(weave: 250, phase: 0.4, tempo: 0.5, grain: 1.2, alpha: 1.5, palette: Look.wine)
         }
     }
 }
@@ -280,6 +284,226 @@ extension ParticleRenderer {
             }
         }
         return (folds, flow)
+    }
+}
+
+// MARK: - Views
+
+/// The clock every particle keeps, and how far the filament has travelled between sections. Both outlive
+/// the screens, so a page that comes or goes never restarts them.
+@MainActor final class ParticleField: NSObject, ObservableObject {
+    static let shared = ParticleField()
+
+    /// Nil until the shader is compiled, and for good without Metal: the plates show instead.
+    @Published private(set) var renderer: ParticleRenderer?
+    private(set) var time = 0.0
+    /// 0 is the first section, 1 the next; in between, the filament is on its way.
+    private(set) var section = 0.0
+    private(set) var isTravelling = false
+    private(set) var isActive = UIApplication.shared.applicationState != .background
+    private var goal = 0.0, speed = 0.0
+    private var last = 0.0, livelyUntil = 0.0
+    private var link: CADisplayLink?
+    private let views = NSHashTable<ParticleView>.weakObjects()
+
+    override private init() {
+        super.init()
+        for (name, active) in [(UIApplication.didBecomeActiveNotification, true), (UIApplication.willResignActiveNotification, false)] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.isActive = active
+                    self?.link?.isPaused = !active
+                }
+            }
+        }
+        Task.detached(priority: .userInitiated) {
+            let renderer = ParticleRenderer()
+            await MainActor.run { self.renderer = renderer }
+        }
+    }
+
+    /// Sends the filament along to another section; it gathers speed and settles like something with weight.
+    func travel(to section: Int, animated: Bool = true) {
+        goal = Double(section)
+        if !animated { (self.section, speed) = (goal, 0) }
+    }
+
+    func add(_ view: ParticleView) {
+        views.add(view)
+        livelyUntil = CACurrentMediaTime() + 1
+        guard link == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(tick))
+        link.isPaused = !isActive
+        // Common, so nothing freezes under a scrolling finger.
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    func remove(_ view: ParticleView) {
+        views.remove(view)
+        if views.allObjects.isEmpty {
+            link?.invalidate()
+            link = nil
+        }
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        // However long the pause, the art goes on from where it stopped.
+        let step = min(max(link.targetTimestamp - last, 0), 0.05)
+        last = link.targetTimestamp
+        time += step
+        speed += (49 * (goal - section) - 14 * speed) * step
+        section += speed * step
+        isTravelling = abs(goal - section) + abs(speed) > 0.002
+        var moving = isTravelling
+        for view in views.allObjects where view.tick() { moving = true }
+        if moving { livelyUntil = last + 1 }
+        let rate: Float = last < livelyUntil ? 120 : 30
+        if link.preferredFrameRateRange.preferred != rate {
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: rate / 2, maximum: rate, preferred: rate)
+        }
+    }
+}
+
+/// Live grains. The layer draws only while it can be seen, and gives its memory back when it leaves the screen.
+final class ParticleView: UIView {
+    /// The filament keeps to the lower part of the screen, so a frame never redraws all of it.
+    static let band: CGFloat = 420
+
+    private let form: Afterglow.Form
+    /// Lies under every section, and so is only seen while one gives way to the next.
+    private let under: Bool
+    private var dark = true, still = false
+    private var canvas: CAMetalLayer?
+    private weak var page: UIViewController?
+    private var origin: CGPoint?
+    /// The moment last drawn, on the field's clock.
+    private(set) var drawn = -1.0
+    private var field: ParticleField { .shared }
+
+    init(_ form: Afterglow.Form, under: Bool = false) {
+        self.form = form
+        self.under = under
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        clipsToBounds = true
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func show(dark: Bool, still: Bool) {
+        guard dark != self.dark || still != self.still else { return }
+        (self.dark, self.still) = (dark, still)
+        if window != nil { still ? field.remove(self) : field.add(self) }
+        setNeedsLayout()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        canvas?.removeFromSuperlayer()
+        canvas = nil
+        origin = nil
+        guard window != nil else { return field.remove(self) }
+        let canvas = CAMetalLayer()
+        canvas.device = field.renderer?.device
+        canvas.pixelFormat = .bgra8Unorm
+        canvas.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        canvas.isOpaque = false
+        canvas.actions = ["position": NSNull(), "bounds": NSNull(), "contents": NSNull()]
+        layer.addSublayer(canvas)
+        self.canvas = canvas
+        page = sequence(first: self as UIResponder, next: \.next).lazy.compactMap { $0 as? UIViewController }.first
+        if !still { field.add(self) }
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let canvas, bounds.width > 0, bounds.height > 0 else { return }
+        if form == .filament {
+            canvas.frame = CGRect(x: 0, y: bounds.height - Self.band, width: bounds.width, height: Self.band)
+            canvas.drawableSize = CGSize(width: bounds.width * 2, height: Self.band * 2)
+            if !still { pin() }
+        } else {
+            canvas.frame = bounds
+            // The plates' own resolution: the same soft grain, at a fixed cost.
+            canvas.drawableSize = CGSize(width: 720, height: (720 * bounds.height / bounds.width).rounded())
+        }
+        // The first frame arrives together with the page it belongs to.
+        draw(withPage: true)
+    }
+
+    /// Returns whether the page this is drawn on is moving.
+    func tick() -> Bool {
+        let moving = form == .filament && pin()
+        if field.time - drawn > 0.015, field.isTravelling || !under, isSeen { draw() }
+        return moving
+    }
+
+    /// Holds the filament still against the screen while its page slides. A frame reaches the display a little
+    /// after the page has moved on, so it leads by as much as the page moved in the last beat and a half.
+    @discardableResult private func pin() -> Bool {
+        guard let canvas, let window else { return false }
+        let band = CGRect(x: 0, y: window.bounds.height - Self.band, width: window.bounds.width, height: Self.band)
+        let frame = (layer.presentation() ?? layer).convert(band, from: window.layer.presentation() ?? window.layer)
+        let step = CGVector(dx: frame.minX - (origin?.x ?? frame.minX), dy: frame.minY - (origin?.y ?? frame.minY))
+        origin = frame.origin
+        let target = max(abs(step.dx), abs(step.dy)) < 100 ? frame.offsetBy(dx: step.dx * 1.5, dy: step.dy * 1.5) : frame
+        if canvas.frame != target { canvas.frame = target }
+        return abs(step.dx) + abs(step.dy) > 0.05
+    }
+
+    /// On the screen, and not behind a sheet or cover that hides it.
+    private var isSeen: Bool {
+        guard let window, let canvas else { return false }
+        let root = window.layer.presentation() ?? window.layer
+        let seen = (layer.presentation() ?? layer).convert(canvas.frame, to: root).intersection(window.bounds)
+        guard !seen.isEmpty else { return false }
+        guard let sheet = page?.presentedViewController?.viewIfLoaded, sheet.window === window else { return true }
+        return !(sheet.layer.presentation() ?? sheet.layer).convert(sheet.bounds, to: root).insetBy(dx: -1, dy: -1).contains(seen)
+    }
+
+    private func draw(withPage: Bool = false) {
+        guard field.isActive, let canvas, let renderer = field.renderer else { return }
+        canvas.presentsWithTransaction = withPage
+        guard let drawable = canvas.nextDrawable(), let commands = renderer.queue.makeCommandBuffer() else { return }
+        drawn = field.time
+        renderer.draw(form, at: still ? 0 : field.time, section: still ? 0 : field.section, points: 2, dark: dark,
+                      to: drawable.texture, with: commands)
+        if withPage {
+            commands.commit()
+            commands.waitUntilScheduled()
+            drawable.present()
+        } else {
+            commands.present(drawable)
+            commands.commit()
+        }
+    }
+}
+
+struct LiveParticles: UIViewRepresentable {
+    let form: Afterglow.Form
+    var under = false
+    var still = false
+    @Environment(\.colorScheme) private var scheme
+
+    func makeUIView(context: Context) -> ParticleView { ParticleView(form, under: under) }
+    func updateUIView(_ view: ParticleView, context: Context) { view.show(dark: scheme == .dark, still: still) }
+}
+
+/// The one ribbon of particles that runs behind every section, the same from page to page.
+struct SectionFilament: View {
+    var under = false
+    @ObservedObject private var field = ParticleField.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @AppStorage("nagisen.stillArtwork") private var stillArtwork = false
+
+    var body: some View {
+        // Whoever asks iOS for more contrast gets bare paper.
+        if field.renderer != nil, contrast == .standard {
+            LiveParticles(form: .filament, under: under, still: reduceMotion || stillArtwork).accessibilityHidden(true)
+        }
     }
 }
 
@@ -439,19 +663,19 @@ extension ParticleRenderer {
             break;
         }
         case filament: {
-            // One endless ribbon: every section is a stretch of it, and grains stream along it.
-            float side = sin(g.strand), own = fract(sin(g.strand * 91.7) * 437.5);
-            float2 size = float2(f.width, f.height) / f.points;
-            float along = fract(g.along + own + t*(.010 + .008*own) - .55*f.section) * 1.12 - .06;
-            float X = along + .55*f.section, s = f.section;
-            float c = 205 + 62*sin(TAU*.62*X + .23*t + .6 + .5*s) + 30*sin(TAU*1.31*X - .31*t + 2.1 - .8*s) + 10*sin(TAU*2.7*X + .5*t + s);
-            float w = 7 + 40*pow(.5 + .5*sin(TAU*.83*X - .2*t + 1 + .7*s), 1.6);
-            float twist = TAU*.95*X + .37*t + .9*side + .6*s;
-            float up = c + side*w*cos(twist) + 5*sin(4*side + TAU*1.7*X + .6*t) + (g.spread*260 + g.drift*300*sin(g.seed + .8*t));
+            // One endless ribbon. Every section is a stretch of it, and the grains stream along it.
+            float side = sin(g.strand), own = fract(sin(g.strand * 91.7) * 437.5), s = f.section;
+            float along = fract(g.along + own + t*(.012 + .010*own) - .55*s) * 1.12 - .06, X = along + .55*s;
+            float middle = 205 + 60*sin(TAU*.62*X + .23*t + .6 + .5*s) + 28*sin(TAU*1.31*X - .31*t + 2.1 - .8*s)
+                + 9*sin(TAU*2.7*X + .5*t + s);
+            float width = 13 + 40*pow(.5 + .5*sin(TAU*.83*X - .2*t + 1 + .7*s), 1.5);
+            float twist = TAU*.95*X + .37*t + .6*s + 1.1*side;
+            float up = middle + side*width*cos(twist) + 7*sin(3*side + TAU*1.3*X + .5*t)
+                + 60*g.spread + 170*g.drift*sin(g.seed + .8*t);
             float depth = side*sin(twist);
-            p = float2(2*(along + .010*depth) - 1, 1 - 2*up/size.y);
-            e = f.alpha * g.glow * (.62 + .38*depth) * (.8 + .2*sin(g.seed + 1.3*t*g.mass));
-            q = .04 + .26*(.5 + .5*side) + .30*(.5 + .5*sin(TAU*.7*X + .3*t));
+            p = float2(2*(along + .012*depth) - 1, 1 - 2*up*f.points/f.height);
+            e = f.alpha * g.glow * (.6 + .4*depth) * (.8 + .2*sin(g.seed + 1.3*t*g.mass));
+            q = .04 + .24*(.5 + .5*side) + .34*(.5 + .5*sin(TAU*.7*X + .3*t));
             break;
         }
         }
@@ -483,13 +707,21 @@ extension ParticleRenderer {
     vertex float4 sheet(uint id [[vertex_id]]) { return float4(id == 1 ? 3 : -1, id == 2 ? 3 : -1, 0, 1); }
 
     // Written so that laying it over the paper gives a screen in the dark and a multiply in the light.
-    fragment float4 ink(float4 at [[position]], texture2d<float, access::read> grains [[texture(0)]], constant Frame &f [[buffer(1)]]) {
+    fragment float4 ink(float4 at [[position]], texture2d<float> grains [[texture(0)]], constant Frame &f [[buffer(1)]]) {
         float3 light = grains.read(uint2(at.xy)).rgb, paper = f.paper;
         if (f.form == surge) {
             // The plate's wine haze and contrast.
             float2 far = (at.xy / float2(f.width, f.height) - float2(.57, .42)) / .4;
             float3 page = mix(float3(28, 27, 30), float3(117, 38, 60), .188 * max(0.0, 1 - length(far))) / 255;
             light = saturate((page + light*(1 - page)) * 1.28 - .14);
+        }
+        if (f.form == filament) {
+            // Text lies over this one. Each patch the size of a letter is held to a mean that keeps small
+            // text at 4.5:1 and icons at 3:1; single grains inside it may still sparkle.
+            constexpr sampler smooth(filter::linear, mip_filter::linear);
+            float3 near = grains.sample(smooth, at.xy / float2(f.width, f.height), level(3)).rgb;
+            float most = max3(near.r, near.g, near.b), limit = f.inverted == 0 ? .15 : .05;
+            light *= limit / (limit + most);
         }
         // No alpha, so whatever is behind keeps all of its own light.
         if (f.inverted == 0) return float4(light * (1 - paper), 0);
