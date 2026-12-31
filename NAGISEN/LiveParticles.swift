@@ -322,11 +322,17 @@ extension ParticleRenderer {
         }
     }
 
+    /// The drag sets only the destination. The existing display link advances
+    /// the same grains, without a synchronous Metal render per touch sample.
+    func follow(_ position: Double) {
+        goal = position
+    }
+
     /// Sends the filament along to another section; it gathers speed and settles like something with weight.
     func travel(to section: Int, animated: Bool = true) {
         goal = Double(section)
         if !animated { (self.section, speed) = (goal, 0) }
-        // The sheet under the pages has rested since the last journey; it catches up before it shows.
+        // The sheet under the pages may have rested since the last journey; it catches up before it shows.
         for view in views.allObjects where view.under { view.draw(withPage: true) }
     }
 
@@ -346,6 +352,15 @@ extension ParticleRenderer {
         if views.allObjects.isEmpty {
             link?.invalidate()
             link = nil
+        }
+    }
+
+    /// Whether another page's ribbon lies squarely over this one. A page still sliding or being swiped back does not.
+    func covers(_ under: ParticleView) -> Bool {
+        views.allObjects.contains { view in
+            guard view !== under, view.isRibbon, let window = view.window, window === under.window else { return false }
+            let page = (view.layer.presentation() ?? view.layer).convert(view.bounds, to: window.layer.presentation() ?? window.layer)
+            return page.insetBy(dx: -1, dy: -1).contains(window.bounds)
         }
     }
 
@@ -373,7 +388,8 @@ final class ParticleView: UIView {
     static let band: CGFloat = 420
 
     private let form: Afterglow.Form
-    /// Lies under every section, and so is only seen while one gives way to the next.
+    var isRibbon: Bool { form == .filament }
+    /// Lies under every section, and rests while a pushed page covers it with a ribbon of its own.
     let under: Bool
     private var dark = true, still = false
     private var canvas: CAMetalLayer?
@@ -438,7 +454,7 @@ final class ParticleView: UIView {
     /// Returns whether the page this is drawn on is moving.
     func tick() -> Bool {
         let moving = form == .filament && pin()
-        if field.time - drawn > 0.015, field.isTravelling || !under, isSeen { draw() }
+        if field.time - drawn > 0.015, isSeen, field.isTravelling || !under || !field.covers(self) { draw() }
         return moving
     }
 

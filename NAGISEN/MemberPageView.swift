@@ -115,7 +115,7 @@ struct MemberPageView: View {
                     Text("Edit profile")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity).frame(height: 38)
-                        .background(Theme.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
+                        .nagisenPanel(cornerRadius: 10)
                 }
                 .buttonStyle(.plain)
             } else {

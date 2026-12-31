@@ -2,18 +2,29 @@ import SwiftUI
 
 private struct TrainingPage<Content: View>: View {
     let title: String
+    var root = false
+    /// A sheet covers the bottom bar; every other page scrolls clear of it.
+    var sheet = false
     @ViewBuilder var content: () -> Content
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text(ui: title).font(.system(.largeTitle, design: .serif)).accessibilityAddTraits(.isHeader)
                 content()
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(22)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(22).padding(.bottom, sheet ? 0 : 92)
         }
         .foregroundStyle(Theme.ink)
-        .background(NagisenBackdrop())
+        .modifier(TrainingSurface(root: root))
         .navigationTitle("HYROX").navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
+    }
+}
+
+private struct TrainingSurface: ViewModifier {
+    let root: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if root { content.sectionSurface() }
+        else { content.background(NagisenBackdrop()) }
     }
 }
 
@@ -47,13 +58,12 @@ private struct DivisionPicker: View {
 
 struct HybridTrainingView: View {
     @EnvironmentObject private var journal: HybridJournal
-    @Environment(\.dismiss) private var dismiss
     @AppStorage("nagisen.hybrid.reference") private var division = RaceDivision.open
-    @State private var recording = false
+    @State private var recording: UUID?
     private var history: [HybridPractice] { journal.archive.history }
     var body: some View {
         NavigationStack {
-            TrainingPage(title: "Hybrid training") {
+            TrainingPage(title: "Hybrid training", root: true) {
                 let week = HybridPractice.week(history, containing: .now)
                 ZStack(alignment: .leading) {
                     Afterglow(.surge).frame(height: 190).padding(.trailing, -22)
@@ -61,6 +71,14 @@ struct HybridTrainingView: View {
                         Text("THIS WEEK").font(.caption2.weight(.bold)).foregroundStyle(Theme.accentText)
                         Text(week.count.formatted()).font(.system(size: 64, design: .serif))
                         Text(week.count == 1 ? "session" : "sessions").foregroundStyle(Theme.muted)
+                    }
+                    // The artwork steps back behind the words and is whole again just past them.
+                    .padding(.trailing, 44)
+                    .background {
+                        HStack(spacing: 0) {
+                            Theme.paper.opacity(0.92)
+                            LinearGradient(colors: [Theme.paper.opacity(0.92), Theme.paper.opacity(0)], startPoint: .leading, endPoint: .trailing).frame(width: 44)
+                        }.padding(.vertical, -30)
                     }
                 }
                 Volume(sessions: week)
@@ -70,7 +88,7 @@ struct HybridTrainingView: View {
                         if journal.archive.draft == nil {
                             guard journal.change({ $0.draft = HybridPractice(division: division) }) else { return }
                         }
-                        recording = true
+                        recording = journal.archive.draft?.id
                     }.buttonStyle(GlowButton(primary: true))
                 }
                 VStack(spacing: 0) {
@@ -101,12 +119,11 @@ struct HybridTrainingView: View {
                 Text("Saved only on this device. Training sessions aren’t race results.").font(.footnote).foregroundStyle(Theme.muted)
             }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Workouts") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) { NavigationLink("History") { historyPage } }
             }
-            .navigationDestination(isPresented: $recording) {
-                if let draft = journal.archive.draft { PracticeView(id: draft.id) }
-            }
+            // The same practice moves from draft to history during save.
+            // Keep its destination alive until the review sheet is gone.
+            .navigationDestination(item: $recording) { id in PracticeView(id: id) }
         }
         .tint(Theme.accentText).trainingErrors(journal)
     }
@@ -145,6 +162,7 @@ private struct PracticeView: View {
     let id: UUID
     @State private var editing: HybridSegment?
     @State private var review = false
+    @State private var finished = false
     @State private var removing = false
     @State private var splits = false
     private var live: Bool { journal.archive.draft?.id == id }
@@ -206,10 +224,12 @@ private struct PracticeView: View {
             .sheet(item: $editing) { segment in
                 SegmentEditor(practice: session, segment: segment).trainingErrors(journal)
             }
-            .sheet(isPresented: $review) {
-                PracticeEditor(session: session, live: live) {
+            .sheet(isPresented: $review, onDismiss: {
+                if finished { dismiss() }
+            }) {
+                PracticeEditor(session: session, live: live) { wasRecording in
+                    finished = wasRecording
                     review = false
-                    if live { dismiss() }
                 }.trainingErrors(journal)
             }
             .confirmationDialog("Remove this practice permanently?", isPresented: $removing, titleVisibility: .visible) {
@@ -271,7 +291,7 @@ private struct NumberField: View {
                 .keyboardType(decimal ? .decimalPad : .numberPad)
                 .multilineTextAlignment(.trailing).padding(.horizontal, 12)
                 .frame(width: 116).frame(minHeight: 44)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 9))
+                .nagisenPanel(cornerRadius: 9)
                 .accessibilityLabel(Text(ui: title))
         }
     }
@@ -305,7 +325,7 @@ private struct SegmentEditor: View {
 
     var body: some View {
         NavigationStack {
-            TrainingPage(title: move.rawValue) {
+            TrainingPage(title: move.rawValue, sheet: true) {
                 Picker("Segment", selection: $segment.move) {
                     ForEach(HybridMove.allCases, id: \.self) { Text(ui: $0.rawValue).tag($0) }
                 }
@@ -369,14 +389,14 @@ private struct PracticeEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var session: HybridPractice
     let live: Bool
-    let saved: () -> Void
+    let saved: (Bool) -> Void
     @State private var active = ""
     @State private var zones = Array(repeating: "", count: 5)
     @State private var error = false
 
     var body: some View {
         NavigationStack {
-            TrainingPage(title: live ? "Save a practice" : "Edit session") {
+            TrainingPage(title: live ? "Save a practice" : "Edit session", sheet: true) {
                 Volume(sessions: [session])
                 if session.carried > 0 {
                     Text("Unlogged clock time (\(hybridTime(Int(session.carried)))) will be discarded. Cancel to log it first.")
@@ -396,7 +416,7 @@ private struct PracticeEditor: View {
                     next.zones = zones.allSatisfy(\.isEmpty) ? nil : zones.map { $0.isEmpty ? 0 : Int($0) ?? -1 }
                     next.resetClock()
                     guard next.valid else { error = true; return }
-                    if journal.save(next, finish: true) { saved() }
+                    if journal.save(next, finish: true) { saved(live) }
                 }.buttonStyle(GlowButton(primary: true))
             }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }

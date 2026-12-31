@@ -54,7 +54,7 @@ struct BarcodeScannerView: View {
                 if isLoading { SwiftUI.ProgressView() }
             }
             .padding(15)
-            .nagisenGlass(in: RoundedRectangle(cornerRadius: 12), tint: Theme.surface.opacity(0.18))
+            .nagisenPanel(cornerRadius: 12)
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
 
             if let errorMessage {

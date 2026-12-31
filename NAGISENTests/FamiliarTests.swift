@@ -1,9 +1,32 @@
+import SwiftUI
 import XCTest
 import simd
 @testable import NAGISEN
 
 final class FamiliarTests: XCTestCase {
     private let week = ["2026-11-03", "2026-11-02", "2026-11-01", "2026-10-31", "2026-10-30", "2026-10-29", "2026-10-28"]
+
+    @MainActor func testArchiveLeavesSavedPreferencesAndProgressUntouched() throws {
+        let suite = "archive-test-" + UUID().uuidString
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        preferences.set("Mori", forKey: Familiar.nameKey)
+        preferences.set(true, forKey: "nagisen.dojo.music")
+        let days = Set(week)
+        let before = Familiar.state(activeDays: days, longestStreak: 30, lastWeek: week)
+        func makeFeature() -> Text {
+            preferences.removeObject(forKey: Familiar.nameKey)
+            XCTFail("Archived feature was initialized")
+            return Text("Unexpected")
+        }
+        XCTAssertFalse(Familiar.isEnabled)
+        _ = Familiar.whenEnabled { makeFeature() }
+        XCTAssertEqual(preferences.string(forKey: Familiar.nameKey), "Mori")
+        XCTAssertTrue(preferences.bool(forKey: "nagisen.dojo.music"))
+        let after = Familiar.state(activeDays: days, longestStreak: 30, lastWeek: week)
+        XCTAssertEqual(after.stage, before.stage)
+        XCTAssertEqual(after.lastWeek, before.lastWeek)
+    }
 
     func testItGrowsWithEveryActiveDayAndNeverLosesAStage() {
         XCTAssertEqual(Familiar.state(activeDays: [], longestStreak: 0, lastWeek: week).stage, .kitten)

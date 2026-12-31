@@ -9,6 +9,7 @@ private struct FeedDraft: Identifiable, Codable {
 }
 
 struct SocialFeedView: View {
+    @Environment(\.sectionIsSelected) private var selected
     @EnvironmentObject private var feed: FeedService
     @AppStorage("nagisen.feed.drafts") private var savedDrafts = Data()
     @AppStorage("nagisen.community.rulesAccepted") private var rulesAccepted = false
@@ -34,7 +35,7 @@ struct SocialFeedView: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     topBar
                     if feed.state == .ready {
-                        StoriesBar().padding(.vertical, 10)
+                        StoriesBar().reservesSectionDrag().padding(.vertical, 10)
                         modePicker
                         if let message = feed.message {
                             Text(message).font(.subheadline).foregroundStyle(Theme.accentText)
@@ -46,7 +47,7 @@ struct SocialFeedView: View {
                             ForEach(feed.posts) { post in
                                 FeedPostView(post: post)
                                     .onAppear {
-                                        if post.id == feed.posts.last?.id { Task { await feed.loadMore() } }
+                                        if selected, post.id == feed.posts.last?.id { Task { await feed.loadMore() } }
                                     }
                             }
                         }
@@ -70,10 +71,10 @@ struct SocialFeedView: View {
                 .padding(.bottom, 110)
             }
             .refreshable { await feed.refresh() }
-            .task { await feed.refresh() }
+            .task(id: selected) { if selected { await feed.refresh() } }
             .onChange(of: feed.mode) { _, _ in Task { await feed.refresh() } }
             .softTopScrollEdgeEffect()
-            .background(NagisenBackdrop())
+            .sectionSurface()
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showingShareHub) { ShareHubView() }
             .sheet(isPresented: $showingComposer, onDismiss: clearAttachment) {

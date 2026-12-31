@@ -20,7 +20,7 @@ struct StreakAuditView: View {
                                 .foregroundStyle(Theme.muted)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(18)
-                                .nagisenGlass(in: RoundedRectangle(cornerRadius: 18))
+                                .nagisenPanel(cornerRadius: 18)
                         } else {
                             days(audit)
                         }
@@ -73,7 +73,7 @@ struct StreakAuditView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .nagisenGlass(in: RoundedRectangle(cornerRadius: 20))
+        .nagisenPanel(cornerRadius: 20)
     }
 
     private func statusText(_ audit: StreakAudit) -> String {
@@ -119,6 +119,6 @@ struct StreakAuditView: View {
                 }
             }
         }
-        .nagisenGlass(in: RoundedRectangle(cornerRadius: 18))
+        .nagisenPanel(cornerRadius: 18)
     }
 }

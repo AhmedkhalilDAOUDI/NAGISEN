@@ -115,7 +115,8 @@ struct WorkoutMusicView: View {
     @EnvironmentObject private var store: NutritionStore
     @AppStorage("nagisen.sideQuest.leftDay") private var leftQuestDay = ""
     @EnvironmentObject private var hybrid: HybridJournal
-    @State private var showHybrid = false
+    @Environment(\.sectionIsSelected) private var selected
+    let openHybrid: () -> Void
     @State private var planSession = false
     @State private var recordSession = false
     @State private var recovery = false
@@ -291,7 +292,7 @@ struct WorkoutMusicView: View {
                 }
             }
             Divider()
-            Button { showHybrid = true } label: {
+            Button { openHybrid() } label: {
                 HStack(spacing: 0) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("HYBRID TRAINING").font(.caption2.weight(.semibold)).nagisenTracking(1.4)
@@ -312,7 +313,7 @@ struct WorkoutMusicView: View {
             if planSession { SessionPickerCard { sessionType = $0 } }
             if recordSession { RecordCard() }
             VStack(spacing: 0) {
-                Button { showHybrid = true } label: { GlowRow(title: "HYROX training", detail: "Practice log", icon: "calendar") }
+                Button { openHybrid() } label: { GlowRow(title: "HYROX training", detail: "Practice log", icon: "calendar") }
                 NavigationLink { WorkoutSplitEditorView() } label: { GlowRow(title: "Training split", detail: store.workoutSplit?.focus(on: .now) ?? "", icon: "calendar.badge.clock") }
                 NavigationLink { PersonalRecordsView() } label: {
                     GlowRow(title: "Personal records", detail: featuredRecord?.exercise ?? "", icon: "dumbbell")
@@ -323,7 +324,6 @@ struct WorkoutMusicView: View {
                 }
             }.buttonStyle(.plain)
         }
-        .fullScreenCover(isPresented: $showHybrid) { HybridTrainingView() }
     }
 
     var body: some View {
@@ -434,7 +434,7 @@ struct WorkoutMusicView: View {
                                     .accessibilityLabel(trophy.earned ? "Replay \(trophy.title) trophy" : "\(trophy.title) trophy locked")
                                 }
                             }
-                        }
+                        }.reservesSectionDrag()
                     }
                     .cardStyle()
 
@@ -462,7 +462,7 @@ struct WorkoutMusicView: View {
             }
             .scrollClipDisabled()
             .softTopScrollEdgeEffect()
-            .background(NagisenBackdrop())
+            .sectionSurface()
             .tint(Theme.accentText)
             .toolbar(.hidden, for: .navigationBar)
             .fullScreenCover(isPresented: $showingAdd, onDismiss: {
@@ -508,7 +508,7 @@ struct WorkoutMusicView: View {
                 .presentationDetents([.height(315)])
             }
             .onChange(of: store.workouts.count) { _, _ in checkForNewAwards() }
-            .onAppear(perform: prepareMotivation)
+            .onChange(of: selected, initial: true) { _, value in if value { prepareMotivation() } }
             #if DEBUG
             // Test-only: shows a trophy celebration without earning one.
             .onAppear { if ProcessInfo.processInfo.arguments.contains("-NAGISENTrophy") { activeAward = trophies.last } }
@@ -571,7 +571,7 @@ struct WorkoutMusicView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .nagisenGlass(in: RoundedRectangle(cornerRadius: 20), tint: Theme.surface.opacity(0.20))
+        .nagisenPanel(cornerRadius: 20)
         .accessibilityLabel(split == nil ? "Set up workout split" : "Workout split, \(ui(split?.focus(on: .now) ?? "")) today")
     }
 }
@@ -737,7 +737,7 @@ private struct WorkoutSplitEditorView: View {
                 }
                 .foregroundStyle(Theme.ink)
                 .padding(18)
-                .nagisenGlass(in: RoundedRectangle(cornerRadius: 20), tint: Theme.surface.opacity(0.18))
+                .nagisenPanel(cornerRadius: 20)
 
                 Button("Save split") {
                     draft.days = draft.days.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40)) }

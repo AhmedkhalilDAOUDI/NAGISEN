@@ -40,7 +40,7 @@ struct ReceiptPriceView: View {
                         }
                         .padding(18)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .nagisenGlass(in: RoundedRectangle(cornerRadius: 18))
+                        .nagisenPanel(cornerRadius: 18)
                     }
                     if let status {
                         Text(status)
@@ -103,7 +103,7 @@ struct ReceiptPriceView: View {
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 11)
-                        .background(Theme.surface.opacity(0.7), in: RoundedRectangle(cornerRadius: 12))
+                        .nagisenPanel(cornerRadius: 12)
                         .foregroundStyle(Theme.ink)
                 }
                 .buttonStyle(.plain)
@@ -111,7 +111,7 @@ struct ReceiptPriceView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .nagisenGlass(in: RoundedRectangle(cornerRadius: 20))
+        .nagisenPanel(cornerRadius: 20)
     }
 
     private var review: some View {
@@ -152,7 +152,7 @@ struct ReceiptPriceView: View {
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(Theme.surface.opacity(0.7), in: Capsule())
+                            .nagisenPanel(cornerRadius: 20)
                             .foregroundStyle(Theme.ink)
                         }
                         .buttonStyle(.plain)
@@ -179,12 +179,12 @@ struct ReceiptPriceView: View {
                     }
                 }
                 .padding(12)
-                .background(Theme.surface.opacity(0.45), in: RoundedRectangle(cornerRadius: 14))
+                .nagisenPanel(cornerRadius: 14)
             }
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .nagisenGlass(in: RoundedRectangle(cornerRadius: 20))
+        .nagisenPanel(cornerRadius: 20)
     }
 
     private func priceText(_ row: DraftRow) -> String {

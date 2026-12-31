@@ -14,7 +14,7 @@ enum Theme {
     static let paper = adaptive(0xF9F7F2, 0x1C1B1E)
     static let surface = adaptive(0xFFFCF7, 0x2C2A2F)
     static let ink = adaptive(0x2F322C, 0xF5EDE1)
-    static let muted = adaptive(0x716F69, 0xC3BAB4)
+    static let muted = adaptive(0x686660, 0xC3BAB4)
     static let line = adaptive(0xE2D9CC, 0x403D43)
     static let red = adaptive(0x8B2B49, 0xC85E7C)
     static let accent = adaptive(0x8B2B49, 0x8B2B49)
@@ -58,7 +58,7 @@ func ui(_ string: String) -> String { String(localized: String.LocalizationValue
 
 /// The paper behind every page, with the filament that runs through all of them.
 struct NagisenBackdrop: View {
-    /// The sheet of paper under the sections themselves, seen only as one gives way to the next.
+    /// The one sheet all sections share, which rests while a pushed page lies over it with a ribbon of its own.
     var under = false
     var body: some View {
         Theme.paper.overlay { SectionFilament(under: under) }.ignoresSafeArea().allowsHitTesting(false)
@@ -111,24 +111,31 @@ struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var addContext: AddContext?
     @State private var selectedDate = Date.now
-    @State private var section: MainSection = .launchSection
+    @StateObject private var navigation = SectionNavigation()
+    private var section: MainSection { navigation.selection }
     @State private var showingCoach = MainSection.launchOpensCoach
     @State private var showingIntro = true
     @AppStorage("nagisen.stillArtwork") private var stillArtwork = false
     @AppStorage(OnboardingPlan.doneKey) private var onboarded = false
-    @State private var slideDirection: CGFloat = 1
     @State private var keyboardVisible = false
 
     var body: some View {
         ZStack {
             NagisenBackdrop(under: true)
-            selectedSectionView
-                .ignoresSafeArea(.container, edges: .bottom)
-                .id(section)
-                .transition(reduceMotion ? .opacity : .asymmetric(
-                    insertion: .offset(x: slideDirection * 72).combined(with: .opacity),
-                    removal: .offset(x: -slideDirection * 72).combined(with: .opacity)
-                ))
+            SectionPager(selection: section, drag: navigation.drag) { item in
+                selectedSectionView(item)
+            }
+            .ignoresSafeArea(.container, edges: .bottom)
+            .environmentObject(navigation)
+            // Keeps the clock readable over a page that scrolls up behind it.
+            Color.clear.frame(height: 12)
+                .background {
+                    LinearGradient(stops: [.init(color: Theme.paper.opacity(0.94), location: 0), .init(color: Theme.paper.opacity(0.86), location: 0.7),
+                                           .init(color: Theme.paper.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
+                        .ignoresSafeArea(edges: .top)
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+                .allowsHitTesting(false).accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .softTopScrollEdgeEffect()
@@ -136,8 +143,8 @@ struct ContentView: View {
             if !keyboardVisible {
                 ZStack(alignment: .bottom) {
                     LinearGradient(stops: [.init(color: Theme.paper.opacity(0), location: 0),
-                                           .init(color: Theme.paper.opacity(0.78), location: 0.55),
-                                           .init(color: Theme.paper.opacity(0.92), location: 1)],
+                                           .init(color: Theme.paper.opacity(0.53), location: 0.50),
+                                           .init(color: Theme.paper.opacity(0.65), location: 1)],
                                    startPoint: .top, endPoint: .bottom)
                         .frame(height: 130)
                         .ignoresSafeArea(edges: .bottom)
@@ -158,11 +165,13 @@ struct ContentView: View {
             ParticleField.shared.travel(to: place, animated: false)
             if !onboarded && OnboardingPlan.hasHistory(store) { onboarded = true }
         }
-        .onChange(of: place) { ParticleField.shared.travel(to: place) }
+        .onChange(of: showingCoach) { ParticleField.shared.travel(to: place, animated: !reduceMotion) }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            navigation.keyboardVisible = true
             keyboardVisible = true
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            navigation.keyboardVisible = false
             keyboardVisible = false
         }
         .background { Theme.paper.ignoresSafeArea() }
@@ -185,7 +194,7 @@ struct ContentView: View {
         showingCoach ? MainSection.allCases.count : MainSection.allCases.firstIndex(of: section) ?? 0
     }
 
-    @ViewBuilder private var selectedSectionView: some View {
+    @ViewBuilder private func selectedSectionView(_ section: MainSection) -> some View {
         switch section {
         case .dashboard:
             HomeView(date: $selectedDate) { meal in
@@ -194,22 +203,237 @@ struct ContentView: View {
         case .grocery:
             NavigationStack { GroceryPlannerView(showBackButton: false) }
         case .workouts:
-            WorkoutMusicView()
+            WorkoutMusicView { selectSection(.hyrox) }
+        case .hyrox:
+            HybridTrainingView()
         case .feed:
             SocialFeedView()
         }
     }
 
     private func selectSection(_ next: MainSection) {
-        guard next != section,
-              let currentIndex = MainSection.allCases.firstIndex(of: section),
-              let nextIndex = MainSection.allCases.firstIndex(of: next) else { return }
-        slideDirection = nextIndex > currentIndex ? 1 : -1
-        withAnimation(reduceMotion ? .easeInOut(duration: 0.12) : .smooth(duration: 0.32)) {
-            section = next
+        navigation.select(next, reduceMotion: reduceMotion)
+    }
+}
+
+/// Only root scroll surfaces opt in. A pushed chart, map, editor or sheet
+/// owns its gestures independently of the section pager.
+struct SectionSwipe {
+    static func destination(from page: MainSection, movement: CGSize, rtl: Bool) -> MainSection? {
+        guard abs(movement.width) >= 16, abs(movement.width) > abs(movement.height) * 1.6 else { return nil }
+        let delta = (movement.width < 0) != rtl ? 1 : -1
+        let index = page.index + delta
+        return MainSection.allCases.indices.contains(index) ? MainSection.allCases[index] : nil
+    }
+
+    static func commits(distance: CGFloat, predicted: CGFloat, width: CGFloat) -> Bool {
+        distance > width * 0.29 || (distance > 36 && predicted > width * 0.48)
+    }
+}
+
+private struct ReservedGestures: PreferenceKey {
+    static let defaultValue: [CGRect] = []
+    static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) { value += nextValue() }
+}
+
+extension View {
+    /// Reserve the initial touch for local editing or horizontal scrolling.
+    func reservesSectionDrag() -> some View {
+        background(GeometryReader { proxy in
+            Color.clear.preference(key: ReservedGestures.self, value: [proxy.frame(in: .global)])
+        })
+    }
+
+    func sectionSurface() -> some View { modifier(SectionSurface()) }
+}
+
+private struct SectionSurface: ViewModifier {
+    @EnvironmentObject private var navigation: SectionNavigation
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var excluded: [CGRect] = []
+    @State private var width: CGFloat = 0
+    @State private var rejected = false
+    @State private var paging = false
+    @State private var releasing = false
+    @GestureState private var dragging = false
+
+    func body(content: Content) -> some View {
+        content
+            // Disabling the page is what lets go of a pressed button. One frame is enough;
+            // for the length of the swipe it would grey the page out.
+            .disabled(releasing)
+            .background(Color.clear.modifier(BareNavigation()))
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .onPreferenceChange(ReservedGestures.self) { excluded = $0 }
+            .simultaneousGesture(DragGesture(minimumDistance: 18, coordinateSpace: .global)
+                .updating($dragging) { _, active, _ in active = true }
+                .onChanged { drag in
+                    guard !rejected, width > 0 else { return }
+                    if !paging {
+                        let point = drag.startLocation
+                        guard !excluded.contains(where: { $0.insetBy(dx: -6, dy: -6).contains(point) }),
+                              let next = SectionSwipe.destination(from: navigation.selection, movement: drag.translation,
+                                                                  rtl: direction == .rightToLeft) else {
+                            rejected = true
+                            return
+                        }
+                        paging = navigation.begin(next, sign: drag.translation.width < 0 ? -1 : 1)
+                        releasing = paging
+                    }
+                    navigation.move(drag.translation.width / width, reduceMotion: reduceMotion)
+                }
+                .onEnded { drag in
+                    defer { rejected = false }
+                    guard paging else { return }
+                    navigation.finish(commit: SectionSwipe.commits(distance: drag.translation.width * navigation.sign,
+                        predicted: drag.predictedEndTranslation.width * navigation.sign, width: width), reduceMotion: reduceMotion)
+                })
+            .task(id: releasing) {
+                guard releasing else { return }
+                try? await Task.sleep(for: .milliseconds(16))
+                releasing = false
+            }
+            .onChange(of: dragging) { _, active in
+                if !active {
+                    // Still being dragged: the system took the touch away.
+                    if paging { navigation.finish(commit: false, reduceMotion: reduceMotion) }
+                    paging = false
+                    rejected = false
+                }
+            }
+    }
+}
+
+/// Only the pager observes the fraction. The content and particle clock don't
+/// subscribe to drag samples and the adjacent page exists only during a swipe.
+@MainActor final class SectionNavigation: ObservableObject {
+    @Published private(set) var selection = MainSection.launchSection
+    // Keep the high frequency state separate from selection.
+    let drag = SectionDrag()
+    var neighbor: MainSection? { drag.neighbor }
+    var sign: CGFloat { drag.sign }
+    /// The finger has let go and the pages are gliding into place.
+    private(set) var settling = false
+    var keyboardVisible = false
+    private var generation = 0
+
+    /// A new swipe may start before the last one has settled.
+    @discardableResult func begin(_ next: MainSection, sign: CGFloat) -> Bool {
+        guard !keyboardVisible, neighbor == nil || settling else { return false }
+        generation += 1
+        settling = false
+        drag.sign = sign
+        drag.fraction = 0
+        drag.neighbor = next
+        return true
+    }
+
+    func move(_ amount: CGFloat, reduceMotion: Bool) {
+        guard let neighbor, !settling else { return }
+        let progress = min(1, max(0, amount * sign))
+        drag.fraction = progress
+        if !reduceMotion {
+            ParticleField.shared.follow(Double(selection.index) + Double(neighbor.index - selection.index) * progress)
         }
     }
 
+    func finish(commit: Bool, reduceMotion: Bool) {
+        guard !settling, let neighbor else { return }
+        settling = true
+        if commit {
+            // The new page is the selected one from here on, so it answers touches while it glides in.
+            // Seen from there, the page it replaces is the neighbour, just as far away on the other side.
+            drag.neighbor = selection
+            drag.sign = -drag.sign
+            drag.fraction = 1 - drag.fraction
+            selection = neighbor
+        }
+        ParticleField.shared.travel(to: selection.index, animated: !reduceMotion)
+        let current = generation
+        withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.22), completionCriteria: .logicallyComplete) {
+            drag.fraction = 0
+        } completion: {
+            guard self.generation == current else { return }
+            self.drag.neighbor = nil
+            self.settling = false
+        }
+    }
+
+    func select(_ next: MainSection, reduceMotion: Bool) {
+        generation += 1
+        settling = false
+        drag.neighbor = nil
+        drag.fraction = 0
+        ParticleField.shared.travel(to: next.index, animated: !reduceMotion)
+        withAnimation(.easeInOut(duration: reduceMotion ? 0.12 : 0.23)) { selection = next }
+    }
+}
+
+@MainActor final class SectionDrag: ObservableObject {
+    @Published var neighbor: MainSection?
+    @Published var fraction: CGFloat = 0
+    var sign: CGFloat = 1
+}
+
+struct SectionPager<Page: View>: View {
+    let selection: MainSection
+    @ObservedObject var drag: SectionDrag
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewBuilder let page: (MainSection) -> Page
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                ForEach([selection, drag.neighbor].compactMap { $0 }) { item in
+                    let active = item == selection
+                    let position = active ? drag.fraction : drag.fraction - 1
+                    page(item)
+                        .environment(\.sectionIsSelected, active)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .allowsHitTesting(active)
+                        .accessibilityHidden(!active)
+                        .offset(x: reduceMotion ? 0 : position * drag.sign * proxy.size.width)
+                        .opacity(reduceMotion ? 1 - abs(position) : 1)
+                        .transition(.opacity)
+                }
+            }
+        }
+    }
+}
+
+private struct SectionSelection: EnvironmentKey { static let defaultValue = true }
+extension EnvironmentValues {
+    var sectionIsSelected: Bool {
+        get { self[SectionSelection.self] }
+        set { self[SectionSelection.self] = newValue }
+    }
+}
+
+private struct ClearSurface<S: Shape>: ViewModifier {
+    let shape: S
+    let tint: Color
+    var panel = false
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if opaque || contrast == .increased {
+            content.background(Theme.surface, in: shape)
+                .overlay(shape.stroke(Theme.ink.opacity(0.62), lineWidth: 1).allowsHitTesting(false))
+        } else if panel {
+            // Static content groups stay clear without stacking multiple glass layers.
+            content.background(Theme.ink.opacity(0.035), in: shape)
+                .background(tint, in: shape)
+                .overlay(shape.stroke(Theme.ink.opacity(0.10), lineWidth: 0.5).allowsHitTesting(false))
+        } else if #available(iOS 26, *) {
+            content.glassEffect(.clear.tint(tint), in: shape)
+        } else {
+            content.background(Theme.paper.opacity(0.16), in: shape)
+                .background(tint, in: shape)
+                .overlay(shape.stroke(Theme.ink.opacity(0.20), lineWidth: 0.7).allowsHitTesting(false))
+        }
+    }
 }
 
 private struct BottomGlassMenu: View {
@@ -235,7 +459,7 @@ private struct BottomGlassMenu: View {
             Image(systemName: "sparkles")
                 .font(.system(size: 21, weight: .regular))
                 .foregroundStyle(Theme.accentText)
-                .frame(width: 71, height: 71)
+                .frame(width: 58, height: 58)
                 .background { glass(Circle()) }
                 .contentShape(Circle())
         }
@@ -245,20 +469,11 @@ private struct BottomGlassMenu: View {
 
     @ViewBuilder
     private func glass<S: InsettableShape>(_ shape: S) -> some View {
-        if #available(iOS 26.0, *) {
-            Color.clear
-                .glassEffect(.regular.tint(Theme.paper.opacity(0.30)), in: shape)
-                .overlay(shape.strokeBorder(.white.opacity(0.20), lineWidth: 0.7))
-        } else {
-            shape
-                .fill(.ultraThinMaterial)
-                .overlay(shape.fill(Theme.paper.opacity(0.30)))
-                .overlay(shape.strokeBorder(.white.opacity(0.18), lineWidth: 0.7))
-        }
+        Color.clear.nagisenGlass(in: shape)
     }
 
     private var tabs: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             ForEach(MainSection.bottomSections) { item in
                 Button {
                     onSelect(item)
@@ -274,7 +489,7 @@ private struct BottomGlassMenu: View {
                     }
                     .foregroundStyle(isCurrent(item) ? Theme.accentText : Theme.ink)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 61)
+                    .frame(height: 53)
                     .background {
                         if isCurrent(item) {
                             Capsule()
@@ -287,6 +502,7 @@ private struct BottomGlassMenu: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.name)
+                .accessibilityIdentifier("section." + item.rawValue)
                 .accessibilityAddTraits(isCurrent(item) ? .isSelected : [])
             }
         }
@@ -297,12 +513,13 @@ private struct BottomGlassMenu: View {
     }
 }
 
-private enum MainSection: String, CaseIterable, Identifiable {
-    case dashboard, grocery, workouts, feed
+enum MainSection: String, CaseIterable, Identifiable {
+    case dashboard, grocery, workouts, hyrox, feed
     var id: Self { self }
-    static let bottomSections: [MainSection] = [.dashboard, .grocery, .workouts, .feed]
+    static let bottomSections = allCases
+    var index: Int { Self.allCases.firstIndex(of: self) ?? 0 }
 
-    /// Dashboard. Debug builds launched with `-NAGISENSection feed` (or grocery, workouts)
+    /// Dashboard. Debug builds launched with `-NAGISENSection feed` (or grocery, workouts, hyrox)
     /// open on that tab instead, so screens can be captured without tapping; `ai` opens the coach.
     static var launchSection: MainSection {
         #if DEBUG
@@ -329,6 +546,7 @@ private enum MainSection: String, CaseIterable, Identifiable {
         case .dashboard: String(localized: "Dashboard")
         case .grocery: String(localized: "Lab")
         case .workouts: String(localized: "Workouts")
+        case .hyrox: "HYROX"
         case .feed: String(localized: "Feed")
         }
     }
@@ -337,6 +555,7 @@ private enum MainSection: String, CaseIterable, Identifiable {
         case .dashboard: "square.grid.2x2"
         case .grocery: "basket"
         case .workouts: "figure.run"
+        case .hyrox: "stopwatch"
         case .feed: "person.2"
         }
     }
@@ -358,8 +577,6 @@ private struct HomeView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                NagisenBackdrop()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(spacing: 5) {
@@ -368,15 +585,17 @@ private struct HomeView: View {
                             Text("NAGISEN").font(.caption.weight(.semibold)).nagisenTracking(3)
                             Spacer()
                             HStack(spacing: -5) {
-                                Button { showingDojo = true } label: {
-                                    DojoIcon()
-                                        .stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
-                                        .frame(width: 18, height: 16)
-                                        .frame(width: 34, height: 34)
-                                        .frame(width: 44, height: 44)
-                                        .contentShape(Circle())
+                                Familiar.whenEnabled {
+                                    Button { showingDojo = true } label: {
+                                        DojoIcon()
+                                            .stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                                            .frame(width: 18, height: 16)
+                                            .frame(width: 34, height: 34)
+                                            .frame(width: 44, height: 44)
+                                            .contentShape(Circle())
+                                    }
+                                    .accessibilityLabel("Kuro’s dojo")
                                 }
-                                .accessibilityLabel("Kuro’s dojo")
                                 Button {
                                     store.appearance = colorScheme == .dark ? .light : .dark
                                 } label: {
@@ -446,8 +665,7 @@ private struct HomeView: View {
                         Button { shiftDate(1) } label: { Image(systemName: "chevron.forward").frame(width: 44, height: 44) }
                             .disabled(Calendar.current.isDateInToday(date)).accessibilityLabel("Next day")
                     }.padding(.horizontal, 14).padding(.top, 122)
-                    FamiliarCard()
-                        .padding(.horizontal, 18)
+                    Familiar.whenEnabled { FamiliarCard().padding(.horizontal, 18) }
                     if tracksCreatine {
                         SupplementsCard(date: date)
                             .padding(.horizontal, 18)
@@ -472,6 +690,7 @@ private struct HomeView: View {
                 .padding(.top, 2)
                 .padding(.bottom, 130)
             }
+            .sectionSurface()
             .scrollClipDisabled()
             .softTopScrollEdgeEffect()
             .scrollIndicators(.hidden)
@@ -486,10 +705,9 @@ private struct HomeView: View {
                         NavigationStack { FoodSearchView(date: context.date, initialMeal: context.meal) }
                     }
             }
-            .fullScreenCover(isPresented: $showingDojo) { DojoView() }
+            .fullScreenCover(isPresented: $showingDojo) { Familiar.whenEnabled { DojoView() } }
             .sheet(isPresented: $showingProfile) {
                 ProfileView()
-            }
             }
         }
     }
@@ -679,7 +897,7 @@ private struct CalendarLogView: View {
                     }
                     .tint(Theme.accentText)
                     .padding(16)
-                    .nagisenGlass(in: RoundedRectangle(cornerRadius: 18), tint: Theme.surface.opacity(0.18))
+                    .nagisenPanel(cornerRadius: 18)
                     let entries = store.entries(on: date)
                     Text("\(date.formatted(.dateTime.weekday(.wide).month(.wide).day())) · \(store.totals(on: date).calories) kcal")
                         .font(.system(size: 20, design: .serif))
@@ -859,6 +1077,7 @@ private struct DayCompletion: View {
                     if done && Calendar.current.isDateInToday(date) { celebrating = true }
                 }
             )) { Text("Done Logging").font(.caption).foregroundStyle(Theme.muted) }
+                .reservesSectionDrag()
                 .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
                 .tint(Theme.accentText)
                 .disabled(Calendar.current.startOfDay(for: date) > Calendar.current.startOfDay(for: .now))
@@ -1187,7 +1406,7 @@ private struct MealCard: View {
         }
         .padding(19)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .nagisenGlass(in: RoundedRectangle(cornerRadius: 21), tint: meal.highlight.opacity(0.08))
+        .nagisenPanel(cornerRadius: 21, tint: meal.highlight.opacity(0.08))
         .nagisenDialog("Clear \(meal.rawValue)?", isPresented: $showingDeleteMeal,
                        message: String(localized: "This removes every food logged for \(meal.rawValue) on this day.")) {
             [NagisenAction(title: String(localized: "Delete whole meal"), destructive: true) { store.deleteMeal(meal, on: date) }]
@@ -1261,7 +1480,7 @@ private struct DiaryView: View {
                             .accessibilityLabel("Next day")
                     }
                     .padding(14)
-                    .nagisenGlass(in: RoundedRectangle(cornerRadius: 16), tint: Theme.surface.opacity(0.18))
+                    .nagisenPanel(cornerRadius: 16)
 
                     VStack(alignment: .leading, spacing: 16) {
                         HStack(alignment: .firstTextBaseline) {
@@ -1394,19 +1613,7 @@ extension View {
 
     @ViewBuilder
     func nagisenGlass<S: Shape>(in shape: S, tint: Color = .clear) -> some View {
-        if #available(iOS 26.0, *) {
-            self
-                .glassEffect(.regular.tint(tint), in: shape)
-                .overlay(shape.stroke(
-                    LinearGradient(colors: [.white.opacity(0.20), .white.opacity(0.04), Theme.accent.opacity(0.12)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: 0.5))
-        } else {
-            self
-                .background(.ultraThinMaterial, in: shape)
-                .background(tint, in: shape)
-                .overlay(shape.stroke(.white.opacity(0.12), lineWidth: 0.5))
-        }
+        modifier(ClearSurface(shape: shape, tint: tint))
     }
 
     func cardStyle() -> some View {
@@ -1423,10 +1630,9 @@ extension View {
 
     /// The quiet panel behind grouped settings and forms: a breath of ink and a hairline edge,
     /// so the paper shows through instead of a grey glass slab.
-    func nagisenPanel(cornerRadius: CGFloat = 22) -> some View {
+    func nagisenPanel(cornerRadius: CGFloat = 22, tint: Color = .clear) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return background(Theme.ink.opacity(0.035), in: shape)
-            .overlay(shape.strokeBorder(Theme.ink.opacity(0.10), lineWidth: 0.5))
+        return modifier(ClearSurface(shape: shape, tint: tint, panel: true))
     }
 
     /// Replaces a sheet's system navigation bar with NAGISEN's own: serif title, quiet close mark, one action.
@@ -1444,7 +1650,7 @@ extension View {
     func accentCardStyle(_ accent: Color) -> some View {
         self.padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .nagisenGlass(in: RoundedRectangle(cornerRadius: 20), tint: accent.opacity(0.12))
+            .nagisenPanel(cornerRadius: 20, tint: accent.opacity(0.12))
     }
 }
 
@@ -1857,7 +2063,7 @@ struct NagisenSection<Content: View>: View {
             .padding(.horizontal, 24)
             .padding(.vertical, 22)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.surface.opacity(0.52))
+            .background(Theme.ink.opacity(0.035))
         } else {
             VStack(alignment: .leading, spacing: 12) {
                 Text(ui: title).textCase(.uppercase)

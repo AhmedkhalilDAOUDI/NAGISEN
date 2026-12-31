@@ -4,6 +4,13 @@ import SwiftUI
 /// training) and never loses a stage; the last seven days set its mood. What you ate never counts
 /// against it.
 enum Familiar {
+    /// Archive switch. The saved name, music preference and source history stay untouched.
+    static let isEnabled = false
+
+    @MainActor @ViewBuilder static func whenEnabled<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if isEnabled { content() }
+    }
+
     struct State: Equatable {
         var stage: FamiliarCat.Stage
         var mood: FamiliarCat.Mood

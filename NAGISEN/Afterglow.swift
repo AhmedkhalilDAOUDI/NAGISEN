@@ -88,7 +88,10 @@ struct GlowButton: ButtonStyle {
             .multilineTextAlignment(.center)
             .padding(.horizontal, 12).padding(.vertical, 7)
             .frame(maxWidth: .infinity, minHeight: 49)
-            .background(primary ? Theme.accent : Theme.surface, in: Capsule())
+            .background {
+                if primary { Capsule().fill(Theme.accent) }
+                else { Color.clear.nagisenGlass(in: Capsule()) }
+            }
             .overlay(Capsule().stroke(Theme.ink.opacity(0.12), lineWidth: 0.6))
             .opacity(configuration.isPressed ? 0.65 : 1)
             .contentShape(Capsule())

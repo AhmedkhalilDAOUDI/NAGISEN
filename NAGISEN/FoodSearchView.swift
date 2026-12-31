@@ -69,13 +69,13 @@ struct FoodSearchView: View {
                         }
                 }
                 .padding(12)
-                .nagisenGlass(in: RoundedRectangle(cornerRadius: 12), tint: Theme.surface.opacity(0.18))
+                .nagisenPanel(cornerRadius: 12)
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
                 Button(action: searchOnline) {
                     Image(systemName: "arrow.right")
                         .font(.body.weight(.semibold))
                         .frame(width: 43, height: 43)
-                        .nagisenGlass(in: RoundedRectangle(cornerRadius: 12), tint: Theme.surface.opacity(0.18))
+                        .nagisenPanel(cornerRadius: 12)
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
                 }
                 .disabled(search.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 || isSearching)
@@ -84,7 +84,7 @@ struct FoodSearchView: View {
                     Image(systemName: "barcode.viewfinder")
                         .font(.title3)
                         .frame(width: 43, height: 43)
-                        .nagisenGlass(in: RoundedRectangle(cornerRadius: 12), tint: Theme.surface.opacity(0.18))
+                        .nagisenPanel(cornerRadius: 12)
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
                 }
                 .accessibilityLabel("Scan barcode")

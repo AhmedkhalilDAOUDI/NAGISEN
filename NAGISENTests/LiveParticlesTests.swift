@@ -153,6 +153,141 @@ import XCTest
         }
     }
 
+    func testLegibilityModesBlockBackgroundBleedInBothAppearances() async throws {
+        for scheme in [ColorScheme.light, .dark] {
+            for reduce in [true, false] {
+                let window = try show(ZStack {
+                    HStack(spacing: 0) { Color.red; Color.blue }
+                    Color.clear.frame(width: 250, height: 160).nagisenGlass(in: Capsule())
+                }
+                .environment(\.colorScheme, scheme)
+                .environment(\._colorSchemeContrast, reduce ? .standard : .increased)
+                .environment(\._accessibilityReduceTransparency, reduce))
+                try await pause(0.28)
+                let data = try picture(of: window)
+                let width = Int(window.bounds.width)
+                let center = width * (Int(window.bounds.height) / 2) + width / 2
+                func rgb(_ offset: Int) -> [UInt8] {
+                    let start = (center + offset) * 4
+                    return Array(data[start..<(start + 3)])
+                }
+                XCTAssertGreaterThan(change(rgb(-155), rgb(155)), 120)
+                XCTAssertLessThan(change(rgb(-55), rgb(55)), 3, "Background should be opaque in \(scheme), reduce transparency \(reduce)")
+            }
+        }
+    }
+
+    func testSectionOrderAndHorizontalIntent() {
+        XCTAssertEqual(MainSection.bottomSections, [.dashboard, .grocery, .workouts, .hyrox, .feed])
+        let left = CGSize(width: -112, height: 5)
+        XCTAssertEqual(SectionSwipe.destination(from: .workouts, movement: left, rtl: false), .hyrox)
+        XCTAssertEqual(SectionSwipe.destination(from: .feed, movement: left, rtl: true), .hyrox)
+        XCTAssertNil(SectionSwipe.destination(from: .feed, movement: left, rtl: false))
+        XCTAssertNil(SectionSwipe.destination(from: .dashboard, movement: left, rtl: true))
+        for movement in [CGSize(width: 15, height: 1), CGSize(width: 91, height: 102), CGSize(width: -32, height: 240)] {
+            XCTAssertNil(SectionSwipe.destination(from: .workouts, movement: movement, rtl: false))
+        }
+        XCTAssertFalse(SectionSwipe.commits(distance: 30, predicted: 300, width: 393))
+        XCTAssertTrue(SectionSwipe.commits(distance: 123, predicted: 140, width: 393))
+        XCTAssertTrue(SectionSwipe.commits(distance: 60, predicted: 216, width: 393))
+    }
+
+    private struct TestPager: View {
+        @ObservedObject var navigation: SectionNavigation
+        var body: some View {
+            ZStack {
+                NagisenBackdrop()
+                SectionPager(selection: navigation.selection, drag: navigation.drag) { page in
+                    NavigationStack {
+                        ScrollView { Text(page.name) }.sectionSurface()
+                    }
+                }.environmentObject(navigation)
+            }
+        }
+    }
+
+    func testOneFilamentAcrossCancelledSwipesAndEverySection() async throws {
+        let navigation = SectionNavigation()
+        field.travel(to: 0, animated: false)
+        let window = try show(TestPager(navigation: navigation))
+        try await pause(0.4)
+        let filament = try XCTUnwrap(particles(in: window).first)
+        var time = filament.drawn
+        navigation.begin(.grocery, sign: -1)
+        navigation.move(-0.19, reduceMotion: false)
+        navigation.finish(commit: false, reduceMotion: false)
+        try await pause(0.4)
+        XCTAssertEqual(navigation.selection, .dashboard)
+        XCTAssertNil(navigation.neighbor)
+        for next in MainSection.allCases.dropFirst() {
+            navigation.begin(next, sign: -1)
+            navigation.move(-0.55, reduceMotion: false)
+            try await pause(0.15)
+            XCTAssertEqual(particles(in: window).count, 1)
+            XCTAssertTrue(particles(in: window).first === filament)
+            navigation.finish(commit: true, reduceMotion: false)
+            try await pause(0.45)
+            XCTAssertEqual(navigation.selection, next)
+            XCTAssertTrue(particles(in: window).first === filament)
+            XCTAssertGreaterThan(filament.drawn, time)
+            time = filament.drawn
+        }
+        XCTAssertGreaterThan(field.section, 3.6)
+    }
+
+    /// The finger may already be back while the last page glides in.
+    func testTheNextSwipeNeedNotWait() async throws {
+        let navigation = SectionNavigation()
+        _ = try show(TestPager(navigation: navigation))
+        try await pause(0.3)
+        for next in [MainSection.grocery, .workouts, .hyrox, .feed] {
+            XCTAssertTrue(navigation.begin(next, sign: -1), "a swipe to \(next) starts at once")
+            navigation.move(-0.4, reduceMotion: false)
+            navigation.finish(commit: true, reduceMotion: false)
+            XCTAssertEqual(navigation.selection, next, "the page is the selected one as soon as the finger lifts")
+            try await pause(0.03)
+        }
+        XCTAssertTrue(navigation.settling)
+        try await pause(0.5)
+        XCTAssertFalse(navigation.settling)
+        XCTAssertNil(navigation.neighbor)
+        XCTAssertEqual(navigation.drag.fraction, 0)
+        navigation.keyboardVisible = true
+        XCTAssertFalse(navigation.begin(.hyrox, sign: 1), "typing never turns the page")
+    }
+
+    private final class Push: ObservableObject { @Published var on = false }
+
+    private struct Pushing: View {
+        @ObservedObject var push: Push
+        @ObservedObject var navigation: SectionNavigation
+        var body: some View {
+            ZStack {
+                NagisenBackdrop(under: true)
+                NavigationStack {
+                    ScrollView { Text("Section") }.sectionSurface()
+                        .navigationDestination(isPresented: $push.on) { ScrollView { Text("Page").frame(maxWidth: .infinity) }.background(NagisenBackdrop()) }
+                }
+            }.environmentObject(navigation)
+        }
+    }
+
+    func testTheSharedRibbonRestsUnderAPushedPage() async throws {
+        let push = Push(), window = try show(Pushing(push: push, navigation: SectionNavigation()))
+        try await pause(0.5)
+        let shared = try XCTUnwrap(particles(in: window).first { $0.under })
+        XCTAssertEqual(shared.drawn, field.time, accuracy: 0.2)
+        push.on = true
+        try await pause(1.2)
+        let page = try XCTUnwrap(particles(in: window).first { !$0.under }), rested = shared.drawn, shown = page.drawn
+        try await pause(0.4)
+        XCTAssertEqual(shared.drawn, rested, "nobody sees it, so it isn't drawn")
+        XCTAssertGreaterThan(page.drawn, shown + 0.2, "the page's own ribbon goes on")
+        push.on = false
+        try await pause(1.2)
+        XCTAssertGreaterThan(shared.drawn, rested + 0.5, "and it is alive again at once")
+    }
+
     // MARK: Continuity
 
     private final class Turn: ObservableObject { @Published var page = 0 }
@@ -273,9 +408,11 @@ import XCTest
         for (dark, paper) in [(true, [28, 27, 30]), (false, [249, 247, 242])] {
             let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
             let muted = CIColor(color: UIColor(Theme.muted).resolvedColor(with: traits))
+            let ink = CIColor(color: UIColor(Theme.ink).resolvedColor(with: traits))
             let text = luminance(Int(muted.red * 255 + 0.5), Int(muted.green * 255 + 0.5), Int(muted.blue * 255 + 0.5))
             var worst = 21.0
-            for (time, section) in [(4.0, 0.0), (47, 3)] {
+            // Every stretch of the ribbon that lies behind a section, and the coach's after them.
+            for (time, section) in [(4.0, 0.0), (11, 1), (18, 2), (47, 3), (25, 4), (33, 5)] {
                 let commands = try XCTUnwrap(renderer.queue.makeCommandBuffer())
                 renderer.draw(.filament, at: time, section: section, points: 2, dark: dark, to: target, with: commands)
                 commands.commit()
@@ -284,16 +421,22 @@ import XCTest
                 target.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
                 for y in stride(from: 0, to: height - 7, by: 8) {
                     for x in stride(from: 0, to: width - 7, by: 8) {
-                        var sum = 0.0
+                        var sums = [0.0, 0.0, 0.0]
                         for row in y..<y + 8 {
                             for i in stride(from: (row * width + x) * 4, to: (row * width + x + 8) * 4, by: 4) {
                                 let keep = 255 - Int(pixels[i + 3])
                                 func over(_ channel: Int, _ page: Int) -> Int { min(255, Int(pixels[i + channel]) + (page * keep + 127) / 255) }
-                                sum += luminance(over(2, paper[0]), over(1, paper[1]), over(0, paper[2]))
+                                // On the bare page, on a clear card, and on a tile inside a card.
+                                for cards in 0...2 {
+                                    let clear = pow(1 - 0.035, Double(cards))
+                                    func through(_ value: Int, _ ink: CGFloat) -> Int { Int(Double(value) * clear + Double(ink) * 255 * (1 - clear) + 0.5) }
+                                    sums[cards] += luminance(through(over(2, paper[0]), ink.red), through(over(1, paper[1]), ink.green), through(over(0, paper[2]), ink.blue))
+                                }
                             }
                         }
-                        let page = sum / 64
-                        worst = min(worst, (max(text, page) + 0.05) / (min(text, page) + 0.05))
+                        for page in sums.map({ $0 / 64 }) {
+                            worst = min(worst, (max(text, page) + 0.05) / (min(text, page) + 0.05))
+                        }
                     }
                 }
             }

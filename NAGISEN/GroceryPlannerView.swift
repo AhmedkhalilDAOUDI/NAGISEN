@@ -177,6 +177,7 @@ private enum KitchenMacro: String, CaseIterable {
 }
 
 struct GroceryPlannerView: View {
+    @Environment(\.sectionIsSelected) private var isCurrentSection
     @State private var prices = false
     var showBackButton = true
     @EnvironmentObject private var store: NutritionStore
@@ -249,10 +250,11 @@ struct GroceryPlannerView: View {
         .softTopScrollEdgeEffect()
         .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
-        .background(NagisenBackdrop())
+        .sectionSurface()
         .foregroundStyle(Theme.ink)
         .toolbar(.hidden, for: .navigationBar)
-        .onAppear {
+        .onChange(of: isCurrentSection, initial: true) { _, selected in
+            guard selected else { return }
             if let count = store.groceryPlan?.days.count { dayCount = count }
             refreshPlan()
         }
@@ -337,7 +339,7 @@ struct GroceryPlannerView: View {
             HStack(spacing: 11) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(Theme.accentText)
-                TextField("Food or brand", text: $search)
+                TextField("Food or brand", text: $search).reservesSectionDrag()
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
@@ -352,7 +354,7 @@ struct GroceryPlannerView: View {
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 52)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+            .nagisenPanel(cornerRadius: 14)
 
             HStack(alignment: .top, spacing: 4) {
                 Button { showingScanner = true } label: { labToolLabel(String(localized: "Barcode"), symbol: "barcode.viewfinder") }
@@ -488,7 +490,7 @@ struct GroceryPlannerView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .nagisenGlass(in: RoundedRectangle(cornerRadius: 20), tint: Theme.surface.opacity(0.18))
+        .nagisenPanel(cornerRadius: 20)
         .padding(.horizontal, 18)
     }
 
@@ -583,7 +585,7 @@ struct GroceryPlannerView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .nagisenGlass(in: RoundedRectangle(cornerRadius: 20), tint: Theme.surface.opacity(0.18))
+        .nagisenPanel(cornerRadius: 20)
         .padding(.horizontal, 18)
     }
 
@@ -636,7 +638,7 @@ struct GroceryPlannerView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .nagisenGlass(in: RoundedRectangle(cornerRadius: 20), tint: Theme.surface.opacity(0.18))
+        .nagisenPanel(cornerRadius: 20)
         .padding(.horizontal, 18)
     }
 
@@ -807,7 +809,7 @@ struct GroceryPlannerView: View {
                     .font(.system(size: 28, design: .rounded))
                 Text(quantityUnit == .grams ? "g" : "servings").foregroundStyle(Theme.muted)
             }
-            .padding(16).nagisenGlass(in: RoundedRectangle(cornerRadius: 12), tint: Theme.surface.opacity(0.18))
+            .padding(16).nagisenPanel(cornerRadius: 12)
             if quantityUnit == .grams, let servings = parsedQuantity(for: food) {
                 Text("≈ \(servings.formatted(.number.precision(.fractionLength(0...2)))) servings")
                     .font(.caption).foregroundStyle(Theme.muted)
@@ -953,6 +955,7 @@ struct GroceryPlannerView: View {
     }
 
     private func refreshPlan() {
+        guard isCurrentSection else { return }
         hasRefreshedPlan = true
         guard var base = store.groceryPlan else { livePlan = nil; return }
         guard !store.groceryStock.isEmpty else {

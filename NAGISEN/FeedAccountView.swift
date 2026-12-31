@@ -94,7 +94,7 @@ struct FeedAccountView: View {
                     .frame(minHeight: 54)
             }
             .padding(.horizontal, 16)
-            .nagisenGlass(in: RoundedRectangle(cornerRadius: 15), tint: Theme.surface.opacity(0.18))
+            .nagisenPanel(cornerRadius: 15)
             NagisenPrimaryButton(creating ? String(localized: "Create account") : String(localized: "Sign in"),
                                  enabled: email.contains("@") && password.count >= (creating ? 8 : 1) && !feed.isBusy) {
                 Task {
@@ -136,7 +136,7 @@ struct FeedAccountView: View {
                 .autocorrectionDisabled()
                 .frame(minHeight: 54)
                 .padding(.horizontal, 16)
-                .nagisenGlass(in: RoundedRectangle(cornerRadius: 15), tint: Theme.surface.opacity(0.18))
+                .nagisenPanel(cornerRadius: 15)
             NagisenPrimaryButton("Continue",
                                  enabled: FeedRules.isValidUsername(FeedRules.normalizedUsername(username)) && !feed.isBusy) {
                 Task { _ = await feed.claimUsername(username) }

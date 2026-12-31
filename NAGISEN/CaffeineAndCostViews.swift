@@ -159,7 +159,7 @@ private struct CaffeineDetailView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .nagisenGlass(in: RoundedRectangle(cornerRadius: 20))
+        .nagisenPanel(cornerRadius: 20)
     }
 
     private var drinks: some View {
@@ -180,7 +180,7 @@ private struct CaffeineDetailView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(10)
-                        .background(Theme.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+                        .nagisenPanel(cornerRadius: 12)
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.ink)
@@ -232,7 +232,7 @@ private struct CaffeineDetailView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .nagisenGlass(in: RoundedRectangle(cornerRadius: 20))
+        .nagisenPanel(cornerRadius: 20)
     }
 
     private var settings: some View {
@@ -254,7 +254,7 @@ private struct CaffeineDetailView: View {
         .foregroundStyle(Theme.ink)
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .nagisenGlass(in: RoundedRectangle(cornerRadius: 20))
+        .nagisenPanel(cornerRadius: 20)
     }
 
     /// A drink added while looking at today counts from now; on a past day there is no sensible
@@ -458,7 +458,7 @@ struct CostDetailView: View {
         }
         .foregroundStyle(Theme.ink)
         .padding(16)
-        .nagisenGlass(in: RoundedRectangle(cornerRadius: 16))
+        .nagisenPanel(cornerRadius: 16)
     }
 
     private var summary: some View {
@@ -501,7 +501,7 @@ struct CostDetailView: View {
         .foregroundStyle(Theme.ink)
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .nagisenGlass(in: RoundedRectangle(cornerRadius: 20))
+        .nagisenPanel(cornerRadius: 20)
     }
 
     private var prices: some View {
@@ -527,7 +527,7 @@ struct CostDetailView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .nagisenGlass(in: RoundedRectangle(cornerRadius: 20))
+        .nagisenPanel(cornerRadius: 20)
     }
 
     private var searchResults: some View {
@@ -555,7 +555,7 @@ struct CostDetailView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .nagisenGlass(in: RoundedRectangle(cornerRadius: 20))
+        .nagisenPanel(cornerRadius: 20)
     }
 
     private func searchOnline() {
@@ -777,7 +777,7 @@ private struct PriceEditorView: View {
         .foregroundStyle(Theme.ink)
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .nagisenGlass(in: RoundedRectangle(cornerRadius: 20))
+        .nagisenPanel(cornerRadius: 20)
     }
 
     private var result: some View {
@@ -803,7 +803,7 @@ private struct PriceEditorView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .nagisenGlass(in: RoundedRectangle(cornerRadius: 20))
+        .nagisenPanel(cornerRadius: 20)
     }
 
     private var assistant: some View {
@@ -836,7 +836,7 @@ private struct PriceEditorView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .nagisenGlass(in: RoundedRectangle(cornerRadius: 20))
+        .nagisenPanel(cornerRadius: 20)
     }
 
     private func prefill() {
