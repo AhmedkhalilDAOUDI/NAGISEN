@@ -227,7 +227,11 @@ struct SectionSwipe {
     }
 
     static func commits(distance: CGFloat, predicted: CGFloat, width: CGFloat) -> Bool {
-        distance > width * 0.29 || (distance > 36 && predicted > width * 0.48)
+        // A decisive flick back toward the origin cancels even after crossing
+        // the normal threshold. Ignore small changes in the velocity estimate.
+        guard width > 0, distance > 0,
+              !(predicted < distance - width * 0.18 && predicted < width * 0.16) else { return false }
+        return distance > width * 0.29 || (distance > 36 && predicted > width * 0.48)
     }
 }
 
@@ -281,6 +285,7 @@ private struct SectionSurface: ViewModifier {
                         paging = navigation.begin(next, sign: drag.translation.width < 0 ? -1 : 1)
                         releasing = paging
                     }
+                    guard paging else { return }
                     navigation.move(drag.translation.width / width, reduceMotion: reduceMotion)
                 }
                 .onEnded { drag in
@@ -330,7 +335,17 @@ private struct SectionSurface: ViewModifier {
     }
 
     func move(_ amount: CGFloat, reduceMotion: Bool) {
-        guard let neighbor, !settling else { return }
+        guard var neighbor, !settling else { return }
+        // A drag can cross its starting point without lifting. Swap only the
+        // adjacent page, keeping the selected view and the shared ribbon alive.
+        if amount * sign < -0.04 {
+            let opposite = 2 * selection.index - neighbor.index
+            if MainSection.allCases.indices.contains(opposite) {
+                neighbor = MainSection.allCases[opposite]
+                drag.neighbor = neighbor
+                drag.sign = -sign
+            }
+        }
         let progress = min(1, max(0, amount * sign))
         drag.fraction = progress
         if !reduceMotion {
@@ -351,7 +366,9 @@ private struct SectionSurface: ViewModifier {
         }
         ParticleField.shared.travel(to: selection.index, animated: !reduceMotion)
         let current = generation
-        withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.22), completionCriteria: .logicallyComplete) {
+        // A short correction should settle sooner than a full page.
+        let duration = reduceMotion ? 0.12 : 0.13 + 0.105 * Double(drag.fraction)
+        withAnimation(.timingCurve(0.22, 0.72, 0.32, 1, duration: duration), completionCriteria: .logicallyComplete) {
             drag.fraction = 0
         } completion: {
             guard self.generation == current else { return }
@@ -361,6 +378,7 @@ private struct SectionSurface: ViewModifier {
     }
 
     func select(_ next: MainSection, reduceMotion: Bool) {
+        guard next != selection || neighbor != nil else { return }
         generation += 1
         settling = false
         drag.neighbor = nil
@@ -436,6 +454,66 @@ private struct ClearSurface<S: Shape>: ViewModifier {
     }
 }
 
+/// A few soft reflections confined to the existing glass edge. The containing
+/// control never participates in the timeline or changes its hit rectangle.
+struct GlassReflection: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.sectionIsSelected) private var selected
+    @Environment(\.exportsStill) private var exporting
+    @AppStorage("nagisen.stillArtwork") private var still = false
+    @State private var visible = false
+    var tint = Theme.accentText
+    var offset = 0.0
+
+    struct Glint {
+        let position: Double
+        let opacity: Double
+        let width: Double
+    }
+
+    static func sample(_ index: Int, time: Double) -> Glint {
+        let i = Double(index)
+        let angle = time * (0.52 + i * 0.07) + i * 2.3
+        return Glint(position: 0.32 + i * 0.18 + 0.065 * sin(angle),
+                     opacity: 0.095 + 0.052 * sin(1.23 * angle + i),
+                     width: 0.13 + 0.025 * cos(angle * 0.81))
+    }
+
+    var body: some View {
+        if !reduceMotion && !still && !opaque && !exporting && selected && contrast == .standard {
+            if #available(iOS 18, *) {
+                light.onScrollVisibilityChange(threshold: 0.01) { visible = $0 }
+            } else {
+                light
+            }
+        }
+    }
+
+    private var light: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 10, paused: phase != .active || !visible)) { _ in
+            let time = CACurrentMediaTime() + offset
+            Canvas { context, size in
+                for i in 0..<3 {
+                    let glint = Self.sample(i, time: time)
+                    let x = size.width * glint.position
+                    let radius = size.width * glint.width
+                    let gradient = Gradient(colors: [.clear, tint.opacity(glint.opacity), .clear])
+                    context.fill(Path(CGRect(origin: .zero, size: size)),
+                                 with: .linearGradient(gradient, startPoint: CGPoint(x: x - radius, y: 0),
+                                                       endPoint: CGPoint(x: x + radius, y: 0)))
+                }
+            }
+        }
+        .frame(maxWidth: 108).frame(height: 1.25)
+        .allowsHitTesting(false).accessibilityHidden(true)
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
+    }
+}
+
 private struct BottomGlassMenu: View {
     let section: MainSection
     let onSelect: (MainSection) -> Void
@@ -495,6 +573,7 @@ private struct BottomGlassMenu: View {
                             Capsule()
                                 .fill(Theme.accent.opacity(0.13))
                                 .overlay(Capsule().strokeBorder(Theme.accentText.opacity(0.28), lineWidth: 0.7))
+                                .overlay(alignment: .top) { GlassReflection().padding(.top, 1) }
                                 .matchedGeometryEffect(id: "selectedSection", in: selectionAnimation)
                         }
                     }
@@ -1722,6 +1801,7 @@ struct NagisenActionSheet: View {
     let title: String
     let actions: [NagisenAction]
     let choose: (NagisenAction) -> Void
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -1751,6 +1831,8 @@ struct NagisenActionSheet: View {
         .padding(.top, 18)
         .padding(.bottom, 6)
         .frame(width: 290, height: min(CGFloat(48 + actions.count * 57), 440))
+        .overlay(alignment: .top) { GlassReflection(offset: 2.6).padding(.top, 2) }
+        .accessibilityAction(.escape) { dismiss() }
         .presentationCompactAdaptation(.popover)
         .presentationBackground(Theme.surface)
     }
@@ -1866,7 +1948,7 @@ private struct NagisenDialogModifier: ViewModifier {
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .strokeBorder(Theme.ink.opacity(0.10), lineWidth: 0.5))
-            .scaleEffect(visible ? 1 : 0.94)
+            .overlay(alignment: .top) { GlassReflection(offset: 4).padding(.top, 2) }
             .opacity(visible ? 1 : 0)
             .accessibilityAddTraits(.isModal)
         }
@@ -1938,6 +2020,7 @@ struct NagisenPicker<Value: Hashable>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(Text(ui: title))
         .accessibilityValue(options.first { $0.value == selection }?.label ?? "")
         .nagisenActions(isPresented: $choosing, title: title) {
             options.map { option in

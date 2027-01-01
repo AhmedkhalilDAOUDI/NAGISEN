@@ -177,6 +177,83 @@ import XCTest
         }
     }
 
+    func testReversingAcrossOriginKeepsTheSameRibbon() async throws {
+        let nav = SectionNavigation()
+        nav.select(.workouts, reduceMotion: true)
+        let window = try show(TestPager(navigation: nav))
+        try await pause(0.25)
+        let ribbon = try XCTUnwrap(particles(in: window).first(where: \.isRibbon))
+        XCTAssertTrue(nav.begin(.hyrox, sign: -1))
+        nav.move(-0.47, reduceMotion: false)
+        nav.move(0.02, reduceMotion: false)
+        XCTAssertEqual(nav.neighbor, .hyrox)
+        XCTAssertEqual(nav.drag.fraction, 0)
+        nav.move(0.52, reduceMotion: false)
+        XCTAssertEqual(nav.neighbor, .grocery)
+        XCTAssertEqual(nav.drag.fraction, 0.52)
+        nav.finish(commit: true, reduceMotion: false)
+        for next in [MainSection.workouts, .grocery, .workouts, .grocery] {
+            try await pause(0.03)
+            let sign: CGFloat = next == .workouts ? -1 : 1
+            XCTAssertTrue(nav.begin(next, sign: sign))
+            nav.move(sign * 0.63, reduceMotion: false)
+            nav.finish(commit: true, reduceMotion: false)
+        }
+        try await pause(0.5)
+        XCTAssertTrue(particles(in: window).contains(where: { $0 === ribbon }))
+        XCTAssertEqual(nav.selection, .grocery)
+        XCTAssertNil(nav.neighbor)
+        XCTAssertFalse(nav.settling)
+        XCTAssertFalse(SectionSwipe.commits(distance: 143, predicted: 17, width: 393))
+        XCTAssertTrue(SectionSwipe.commits(distance: 143, predicted: 134, width: 393))
+        nav.select(.dashboard, reduceMotion: true)
+        XCTAssertTrue(nav.begin(.grocery, sign: -1))
+        nav.move(0.66, reduceMotion: true)
+        XCTAssertEqual(nav.drag.fraction, 0)
+        nav.finish(commit: false, reduceMotion: true)
+        XCTAssertEqual(nav.selection, .dashboard)
+    }
+
+    func testReflectionsStayFaintAndMoveIndependently() {
+        let steps = (0..<3).map { i in
+            let start = GlassReflection.sample(i, time: 0)
+            let end = GlassReflection.sample(i, time: 2)
+            XCTAssertEqual(start.position, GlassReflection.sample(i, time: 0).position)
+            for t in 0..<160 {
+                let light = GlassReflection.sample(i, time: Double(t) / 10)
+                XCTAssertTrue((0.04...0.15).contains(light.opacity))
+                XCTAssertTrue((0.25...0.75).contains(light.position))
+            }
+            return end.position - start.position
+        }
+        XCTAssertTrue(steps.contains { $0 > 0 })
+        XCTAssertTrue(steps.contains { $0 < 0 })
+    }
+
+    func testMenuReflectionHonorsAccessibilityAndQuiet() async throws {
+        for (reduce, quiet, opaque, active) in [(false, false, false, true), (true, false, false, true),
+                                                (false, true, false, true), (false, false, true, true),
+                                                (false, false, false, false)] {
+            UserDefaults.standard.set(quiet, forKey: stillKey)
+            let window = try show(ZStack {
+                Color.black.ignoresSafeArea()
+                NagisenActionSheet(title: "Segment", actions: [
+                    NagisenAction(title: "Run", selected: true) {},
+                    NagisenAction(title: "Walk") {}
+                ]) { _ in }.background(Theme.surface)
+            }.environment(\._accessibilityReduceMotion, reduce)
+             .environment(\.colorScheme, .dark)
+             .environment(\.scenePhase, active ? .active : .background)
+             .environment(\._accessibilityReduceTransparency, opaque))
+            try await pause(0.35)
+            let first = try picture(of: window)
+            try await pause(0.85)
+            let second = try picture(of: window)
+            if reduce || quiet || opaque || !active { XCTAssertEqual(change(first, second), 0) }
+            else { XCTAssertGreaterThan(change(first, second), 0) }
+        }
+    }
+
     func testSectionOrderAndHorizontalIntent() {
         XCTAssertEqual(MainSection.bottomSections, [.dashboard, .grocery, .workouts, .hyrox, .feed])
         let left = CGSize(width: -112, height: 5)

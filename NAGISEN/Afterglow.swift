@@ -80,6 +80,8 @@ private struct GlowInk: ViewModifier {
 }
 
 struct GlowButton: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("nagisen.stillArtwork") private var still = false
     var primary = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -93,7 +95,12 @@ struct GlowButton: ButtonStyle {
                 else { Color.clear.nagisenGlass(in: Capsule()) }
             }
             .overlay(Capsule().stroke(Theme.ink.opacity(0.12), lineWidth: 0.6))
-            .opacity(configuration.isPressed ? 0.65 : 1)
+            .overlay(alignment: .top) {
+                if primary { GlassReflection(tint: .white, offset: 1.4).padding(.top, 1) }
+            }
+            .opacity(configuration.isPressed ? 0.78 : 1)
+            .animation(reduceMotion || still ? nil : .easeOut(duration: configuration.isPressed ? 0.07 : 0.16),
+                       value: configuration.isPressed)
             .contentShape(Capsule())
     }
 }
