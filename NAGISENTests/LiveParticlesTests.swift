@@ -191,6 +191,17 @@ import XCTest
         }
     }
 
+    #if NAGISEN_NO_ICLOUD
+    func testPersonalTeamLaunchNeverConnectsToCloudKit() async {
+        let cloud = CommunityCloud()
+        for _ in 0..<2 {
+            await cloud.connect()
+            XCTAssertFalse(cloud.accountReady)
+            XCTAssertEqual(cloud.accountMessage, "iCloud isn’t available in this test build.")
+        }
+    }
+    #endif
+
     func testLaunchHandsTheMovingRingToTheDashboard() async throws {
         let window = try show(LaunchHost())
         try await pause(0.45)

@@ -18,14 +18,14 @@ final class CommunityCloud: ObservableObject {
     private var currentUserID: String?
 
     func connect() async {
-        #if targetEnvironment(simulator)
-        accountReady = false
-        accountMessage = "iCloud sync is available on iPhone."
-        return
-        #elseif NAGISEN_NO_ICLOUD
+        #if NAGISEN_NO_ICLOUD
         // Builds signed by a personal team cannot carry the iCloud entitlement.
         accountReady = false
         accountMessage = "iCloud isn’t available in this test build."
+        return
+        #elseif targetEnvironment(simulator)
+        accountReady = false
+        accountMessage = "iCloud sync is available on iPhone."
         return
         #else
         let status: CKAccountStatus = await withCheckedContinuation { continuation in
