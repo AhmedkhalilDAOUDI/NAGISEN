@@ -177,6 +177,62 @@ import XCTest
         }
     }
 
+    private struct LaunchHost: View {
+        var body: some View {
+            NavigationStack {
+                ScrollView {
+                    Afterglow(.ring)
+                        .anchorPreference(key: DashboardRingBounds.self, value: .bounds) { $0 }
+                        .frame(width: 250, height: 250)
+                        .padding(.top, 74)
+                }
+            }
+            .modifier(LivingOrbLaunch(dashboardVisible: true))
+        }
+    }
+
+    func testLaunchHandsTheMovingRingToTheDashboard() async throws {
+        let window = try show(LaunchHost())
+        try await pause(0.45)
+        let views = particles(in: window).sorted { $0.bounds.width < $1.bounds.width }
+        XCTAssertEqual(views.count, 2)
+        let mark = try XCTUnwrap(views.first)
+        let dashboard = try XCTUnwrap(views.last)
+        let first = mark.drawn
+        let original = mark.convert(mark.bounds, to: window)
+        XCTAssertLessThan(original.width, dashboard.bounds.width)
+        try await pause(0.5)
+        XCTAssertGreaterThan(mark.drawn, first)
+        XCTAssertEqual(mark.drawn, dashboard.drawn, accuracy: 0.05)
+        try await pause(1.62)
+        XCTAssertTrue(mark.window === window)
+        let landed = mark.convert(mark.bounds, to: window)
+        let target = dashboard.convert(dashboard.bounds, to: window)
+        XCTAssertEqual(landed.midX, target.midX, accuracy: 1)
+        XCTAssertEqual(landed.midY, target.midY, accuracy: 1)
+        XCTAssertEqual(landed.width, target.width, accuracy: 1)
+        XCTAssertGreaterThan(abs(landed.midY - original.midY), 5)
+        try await pause(0.55)
+        let survivors = particles(in: window)
+        XCTAssertEqual(survivors.count, 1)
+        XCTAssertTrue(survivors.first === dashboard)
+        XCTAssertGreaterThan(dashboard.drawn, mark.drawn)
+    }
+
+    func testLaunchSkipsQuietAndReducedMotionAndDoesNotReplay() async throws {
+        for reduce in [true, false] {
+            UserDefaults.standard.set(!reduce, forKey: stillKey)
+            let window = try show(LaunchHost().environment(\._accessibilityReduceMotion, reduce))
+            try await pause(0.25)
+            XCTAssertTrue(particles(in: window).isEmpty)
+            if !reduce {
+                UserDefaults.standard.set(false, forKey: stillKey)
+                try await pause(0.3)
+                XCTAssertEqual(particles(in: window).count, 1, "Only the Dashboard should start moving")
+            }
+        }
+    }
+
     func testReversingAcrossOriginKeepsTheSameRibbon() async throws {
         let nav = SectionNavigation()
         nav.select(.workouts, reduceMotion: true)

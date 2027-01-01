@@ -114,8 +114,6 @@ struct ContentView: View {
     @StateObject private var navigation = SectionNavigation()
     private var section: MainSection { navigation.selection }
     @State private var showingCoach = MainSection.launchOpensCoach
-    @State private var showingIntro = true
-    @AppStorage("nagisen.stillArtwork") private var stillArtwork = false
     @AppStorage(OnboardingPlan.doneKey) private var onboarded = false
     @State private var keyboardVisible = false
 
@@ -156,12 +154,9 @@ struct ContentView: View {
         .overlay {
             if !onboarded { OnboardingView { withAnimation(.smooth(duration: 0.5)) { onboarded = true } } }
         }
-        .overlay {
-            if showingIntro && !reduceMotion && !stillArtwork { LaunchIntroView { showingIntro = false }.ignoresSafeArea() }
-        }
+        .modifier(LivingOrbLaunch(dashboardVisible: onboarded && section == .dashboard && !showingCoach))
         // Someone who already has history (an update, or a restored backup) never sees setup.
         .onAppear {
-            if stillArtwork || reduceMotion { showingIntro = false }
             ParticleField.shared.travel(to: place, animated: false)
             if !onboarded && OnboardingPlan.hasHistory(store) { onboarded = true }
         }
@@ -1101,6 +1096,7 @@ private struct CalorieCard: View {
         VStack(spacing: 6) {
             ZStack {
                 Afterglow(.ring)
+                    .anchorPreference(key: DashboardRingBounds.self, value: .bounds) { $0 }
                 Circle().stroke(Theme.line, lineWidth: 1.6)
                 Circle().trim(from: 0, to: progress)
                     .stroke(Theme.accentText, style: StrokeStyle(lineWidth: 2, lineCap: .round))
@@ -2223,112 +2219,79 @@ struct NagisenPrimaryButton: View {
     }
 }
 
-/// The logo drawing itself each time the app opens: the horizon spreads, the sun rises behind it,
-/// then the name appears and everything fades into the app. Built on Core Animation so it plays
-/// in the render server at up to 120 fps, unaffected by launch work on the main thread.
-private struct LaunchIntroView: UIViewRepresentable {
-    let onFinish: () -> Void
+/// Resolve the real calorie ring after layout, including Dynamic Type and safe
+/// areas. No assumed phone dimensions and no second clock for the launch mark.
+struct DashboardRingBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
+    }
+}
+
+struct LivingOrbLaunch: ViewModifier {
+    let dashboardVisible: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("nagisen.stillArtwork") private var stillArtwork = false
+    @State private var presented = true
 
-    func makeUIView(context: Context) -> IntroView { IntroView(reduceMotion: reduceMotion, onFinish: onFinish) }
-    func updateUIView(_ view: IntroView, context: Context) {}
-
-    final class IntroView: UIView {
-        private let reduceMotion: Bool
-        private let onFinish: () -> Void
-        private var started = false
-        private let sunClip = CALayer()
-        private let sun = CAShapeLayer()
-        private let longLine = CALayer()
-        private let shortLine = CALayer()
-        private let name = CATextLayer()
-        /// The sun's burgundy from the app icon.
-        private let sunColor = UIColor(red: 0x8B / 255, green: 0x2B / 255, blue: 0x49 / 255, alpha: 1)
-
-        init(reduceMotion: Bool, onFinish: @escaping () -> Void) {
-            self.reduceMotion = reduceMotion
-            self.onFinish = onFinish
-            super.init(frame: .zero)
-            sunClip.masksToBounds = true
-            sunClip.addSublayer(sun)
-            [sunClip, longLine, shortLine, name].forEach(layer.addSublayer)
-            isAccessibilityElement = true
-            accessibilityLabel = "NAGISEN"
-        }
-
-        required init?(coder: NSCoder) { nil }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            let ink = UIColor(Theme.ink).resolvedColor(with: traitCollection).cgColor
-            backgroundColor = UIColor(Theme.paper).resolvedColor(with: traitCollection)
-            let center = CGPoint(x: bounds.midX, y: bounds.midY - 24)
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            // Only the part above the horizon shows, so the sun comes up from behind it.
-            sunClip.frame = CGRect(x: center.x - 80, y: center.y - 80, width: 160, height: 128)
-            sun.path = UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: 84, height: 84)).cgPath
-            sun.fillColor = sunColor.cgColor
-            sun.bounds = CGRect(x: 0, y: 0, width: 84, height: 84)
-            sun.position = CGPoint(x: 80, y: 62)
-            for (line, width, height, dy) in [(longLine, 128.0, 2.5, 44.5), (shortLine, 76.0, 1.5, 55.5)] {
-                line.backgroundColor = ink
-                line.bounds = CGRect(x: 0, y: 0, width: width, height: height)
-                line.cornerRadius = height / 2
-                line.position = CGPoint(x: center.x, y: center.y + dy)
-            }
-            name.string = NSAttributedString(string: "NAGISEN", attributes: [
-                .font: UIFont.systemFont(ofSize: 15, weight: .semibold), .kern: 7,
-                .foregroundColor: UIColor(cgColor: ink)])
-            name.alignmentMode = .center
-            name.contentsScale = traitCollection.displayScale
-            name.frame = CGRect(x: 0, y: center.y + 110, width: bounds.width, height: 22)
-            CATransaction.commit()
-            if !started, bounds.width > 0 {
-                started = true
-                play()
-            }
-        }
-
-        private func play() {
-            let now = CACurrentMediaTime()
-            let fadeAt = reduceMotion ? 1.2 : 2.9
-            if !reduceMotion {
-                for line in [longLine, shortLine] {
-                    line.add(animation("transform.scale.x", from: 0, to: 1, at: now, duration: 0.7), forKey: "spread")
+    func body(content: Content) -> some View {
+        content
+            .overlayPreferenceValue(DashboardRingBounds.self) { anchor in
+                if presented && !reduceMotion && !stillArtwork {
+                    GeometryReader { proxy in
+                        LaunchIntroView(size: proxy.size,
+                                        destination: dashboardVisible ? anchor.map { proxy[$0] } : nil) {
+                            presented = false
+                        }
+                    }
+                    .ignoresSafeArea()
+                    .accessibilityHidden(true)
                 }
-                let rise = CASpringAnimation(keyPath: "position.y")
-                rise.fromValue = 62 + 88
-                rise.toValue = 62
-                rise.stiffness = 90
-                rise.damping = 17
-                rise.duration = rise.settlingDuration
-                sun.add(timed(rise, at: now + 0.35), forKey: "rise")
-                name.add(animation("opacity", from: 0, to: 1, at: now + 1.25, duration: 0.6), forKey: "appear")
-                name.add(animation("transform.translation.y", from: 6, to: 0, at: now + 1.25, duration: 0.6), forKey: "settle")
             }
-            let fade = animation("opacity", from: 1, to: 0, at: now + fadeAt, duration: 0.45, easing: .easeIn)
-            fade.isRemovedOnCompletion = false
-            layer.add(fade, forKey: "leave")
-            DispatchQueue.main.asyncAfter(deadline: .now() + fadeAt + 0.45) { [onFinish] in onFinish() }
-        }
+            .onAppear { if reduceMotion || stillArtwork { presented = false } }
+            .onChange(of: reduceMotion || stillArtwork) { _, quiet in
+                if quiet { presented = false }
+            }
+    }
+}
 
-        private func animation(_ keyPath: String, from: CGFloat, to: CGFloat, at time: CFTimeInterval,
-                               duration: CFTimeInterval, easing: CAMediaTimingFunctionName = .easeOut) -> CABasicAnimation {
-            let animation = CABasicAnimation(keyPath: keyPath)
-            animation.fromValue = from
-            animation.toValue = to
-            animation.duration = duration
-            animation.timingFunction = CAMediaTimingFunction(name: easing)
-            return timed(animation, at: time)
-        }
+private struct LaunchIntroView: View {
+    let size: CGSize
+    let destination: CGRect?
+    let onFinish: () -> Void
+    @State private var arriving = false
+    @State private var revealing = false
 
-        /// Starts at `time`, holds its first frame until then, and asks for ProMotion's full rate.
-        private func timed<T: CAAnimation>(_ animation: T, at time: CFTimeInterval) -> T {
-            animation.beginTime = time
-            animation.fillMode = .both
-            animation.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
-            return animation
+    var body: some View {
+        let diameter = min(184, min(size.width, size.height) * 0.48)
+        let center = CGPoint(x: size.width / 2, y: size.height / 2 - 25)
+        let target = arriving ? destination : nil
+        ZStack {
+            Theme.paper
+            // This is the Dashboard's own Metal artwork. It shares its seeds,
+            // clock and palette, so the two frames agree through the dissolve.
+            Afterglow(.ring)
+                .frame(width: diameter, height: diameter)
+                .scaleEffect((target?.width ?? diameter) / diameter)
+                .position(x: target?.midX ?? center.x, y: target?.midY ?? center.y)
+            Text(verbatim: "NAGISEN")
+                .font(.system(size: 15, weight: .semibold))
+                .tracking(7)
+                .foregroundStyle(Theme.ink)
+                .position(x: center.x, y: center.y + diameter / 2 + 31)
+                .opacity(arriving ? 0 : 1)
+        }
+        .opacity(revealing ? 0 : 1)
+        .allowsHitTesting(!revealing)
+        .task {
+            do {
+                try await Task.sleep(for: .milliseconds(1850))
+                withAnimation(.easeInOut(duration: 0.58)) { arriving = true }
+                try await Task.sleep(for: .milliseconds(580))
+                withAnimation(.easeInOut(duration: 0.4)) { revealing = true }
+                try await Task.sleep(for: .milliseconds(400))
+                onFinish()
+            } catch { /* The launch was dismissed or a motion preference changed. */ }
         }
     }
 }
