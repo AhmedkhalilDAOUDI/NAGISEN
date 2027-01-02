@@ -202,6 +202,32 @@ import XCTest
     }
     #endif
 
+    func testFormationHasContinuousTravelAndStopsAtRing() {
+        let samples = (0...200).map { ParticleView.formation(start: 10, now: 10 + Double($0)/100) }
+        XCTAssertEqual(samples.first, 0)
+        XCTAssertEqual(samples.last, 1)
+        XCTAssertEqual(samples[98], 0.5, accuracy: 0.001)
+        for (x,y) in zip(samples,samples.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(y,x)
+            XCTAssertLessThan(y-x,0.01)
+        }
+        XCTAssertEqual(ParticleView.formation(start: nil, now: 99),1)
+    }
+
+    func testCornerMarkUsesSmallMovingSurfaceAndHonorsReducedMotion() async throws {
+        let mark = Afterglow(.ring, miniature: true).frame(width: 16, height: 16)
+        let root = try show(mark)
+        try await pause(0.35)
+        let view = try XCTUnwrap(particles(in: root).first)
+        XCTAssertTrue(view.miniature)
+        let t = view.drawn
+        try await pause(0.45)
+        XCTAssertGreaterThan(view.drawn,t)
+        let quiet = try show(mark.environment(\._accessibilityReduceMotion,true))
+        try await pause(0.25)
+        XCTAssertTrue(particles(in: quiet).isEmpty)
+    }
+
     func testLaunchHandsTheMovingRingToTheDashboard() async throws {
         let window = try show(LaunchHost())
         try await pause(0.45)

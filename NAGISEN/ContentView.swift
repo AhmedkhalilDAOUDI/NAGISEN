@@ -655,7 +655,9 @@ private struct HomeView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(spacing: 5) {
                         HStack(spacing: 8) {
-                            Circle().fill(Theme.red).frame(width: 10, height: 10)
+                            Afterglow(.ring, miniature: true)
+                                .frame(width: 16, height: 16)
+                                .frame(width: 10, height: 10)
                             Text("NAGISEN").font(.caption.weight(.semibold)).nagisenTracking(3)
                             Spacer()
                             HStack(spacing: -5) {
@@ -2259,6 +2261,7 @@ private struct LaunchIntroView: View {
     let size: CGSize
     let destination: CGRect?
     let onFinish: () -> Void
+    @State private var start = CACurrentMediaTime()
     @State private var arriving = false
     @State private var revealing = false
 
@@ -2270,7 +2273,7 @@ private struct LaunchIntroView: View {
             Theme.paper
             // This is the Dashboard's own Metal artwork. It shares its seeds,
             // clock and palette, so the two frames agree through the dissolve.
-            Afterglow(.ring)
+            Afterglow(.ring, launchStart: start)
                 .frame(width: diameter, height: diameter)
                 .scaleEffect((target?.width ?? diameter) / diameter)
                 .position(x: target?.midX ?? center.x, y: target?.midY ?? center.y)
@@ -2280,16 +2283,19 @@ private struct LaunchIntroView: View {
                 .foregroundStyle(Theme.ink)
                 .position(x: center.x, y: center.y + diameter / 2 + 31)
                 .opacity(arriving ? 0 : 1)
+                .animation(.easeOut(duration: 0.44), value: arriving)
         }
         .opacity(revealing ? 0 : 1)
         .allowsHitTesting(!revealing)
         .task {
             do {
-                try await Task.sleep(for: .milliseconds(1850))
-                withAnimation(.easeInOut(duration: 0.58)) { arriving = true }
-                try await Task.sleep(for: .milliseconds(580))
-                withAnimation(.easeInOut(duration: 0.4)) { revealing = true }
-                try await Task.sleep(for: .milliseconds(400))
+                start = CACurrentMediaTime()
+                try await Task.sleep(for: .milliseconds(420))
+                withAnimation(.timingCurve(0.34, 0.02, 0.17, 1, duration: 1.22)) { arriving = true }
+                try await Task.sleep(for: .milliseconds(1120))
+                // Interaction returns as the two coincident layers dissolve.
+                withAnimation(.timingCurve(0.2, 0.65, 0.22, 1, duration: 1.16)) { revealing = true }
+                try await Task.sleep(for: .milliseconds(1160))
                 onFinish()
             } catch { /* The launch was dismissed or a motion preference changed. */ }
         }

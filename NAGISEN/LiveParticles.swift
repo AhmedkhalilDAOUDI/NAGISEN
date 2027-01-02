@@ -22,6 +22,7 @@ final class ParticleRenderer {
         var section: Float = 0, points: Float = 1, stream: Float = 0
         var low: Color3 = (0, 0, 0), mid: Color3 = (0, 0, 0), high: Color3 = (0, 0, 0)
         var paper: Color3 = (0, 0, 0), inverted: Float = 0
+        var formation: Float = 1, sampleStep: UInt32 = 1
     }
 
     let device: MTLDevice
@@ -65,15 +66,19 @@ final class ParticleRenderer {
     }
 
     /// Adds the grains up on black, then lays that light on the page: over dark paper it glows, on light paper it is ink.
-    func draw(_ form: Afterglow.Form, at time: Double, section: Double = 0, points: Double = 1, dark: Bool,
+    func draw(_ form: Afterglow.Form, at time: Double, section: Double = 0, points: Double = 1, dark: Bool, formation: Float = 1, miniature: Bool = false,
               to target: MTLTexture, with commands: MTLCommandBuffer) {
         let look = form.look
         guard let weave = weaves[look.weave], let light = lightTexture(target.width, target.height, averaged: form == .filament) else { return }
         var frame = Self.frame(form, at: time)
         frame.count = Int32(weave.count)
+        frame.formation = formation
+        // Sample the same seeded strands at the wordmark's tiny scale.
+        frame.sampleStep = miniature ? 24 : 1
         frame.width = Float(target.width)
         frame.height = Float(target.height)
         frame.density = form == .filament ? 1 : frame.height / frame.width / Float(look.aspect)
+        if miniature { frame.density *= 24 }
         frame.section = Float(section)
         frame.points = Float(points)
         frame.paper = dark ? (28 / 255, 27 / 255, 30 / 255) : (249 / 255, 247 / 255, 242 / 255)
@@ -96,7 +101,7 @@ final class ParticleRenderer {
             $0.setVertexBuffer(weave.buffer, offset: 0, index: 0)
             $0.setVertexBuffer(folds, offset: 0, index: 2)
             $0.setVertexBuffer(flow, offset: 0, index: 3)
-            $0.drawPrimitives(type: .point, vertexStart: 0, vertexCount: weave.count)
+            $0.drawPrimitives(type: .point, vertexStart: 0, vertexCount: weave.count / Int(frame.sampleStep))
         }
         if light.mipmapLevelCount > 1, let encoder = commands.makeBlitCommandEncoder() {
             encoder.generateMipmaps(for: light)
@@ -373,9 +378,16 @@ extension ParticleRenderer {
         section += speed * step
         isTravelling = abs(goal - section) + abs(speed) > 0.002
         var moving = isTravelling
-        for view in views.allObjects where view.tick() { moving = true }
+        var visibleSurge = false
+        for view in views.allObjects {
+            if view.tick() { moving = true }
+            if view.surgeOnScreen { visibleSurge = true }
+        }
         if moving { livelyUntil = last + 1 }
-        let rate: Float = last < livelyUntil ? 120 : 30
+        // The faster folds need a steady cadence even after the page settles.
+        // Keep the existing idle budget elsewhere and in Low Power Mode.
+        let fluid = visibleSurge && !ProcessInfo.processInfo.isLowPowerModeEnabled
+        let rate: Float = last < livelyUntil ? 120 : (fluid ? 60 : 30)
         if link.preferredFrameRateRange.preferred != rate {
             link.preferredFrameRateRange = CAFrameRateRange(minimum: rate / 2, maximum: rate, preferred: rate)
         }
@@ -388,9 +400,17 @@ final class ParticleView: UIView {
     static let band: CGFloat = 420
 
     private let form: Afterglow.Form
+    var surgeOnScreen: Bool { form == .surge && isSeen }
     var isRibbon: Bool { form == .filament }
     /// Lies under every section, and rests while a pushed page covers it with a ribbon of its own.
     let under: Bool
+    var launchStart: CFTimeInterval?
+    var miniature = false
+
+    static func formation(start: CFTimeInterval?, now: CFTimeInterval) -> Float {
+        guard let start else { return 1 }
+        return Float(min(1, max(0, (now - start - 0.32) / 1.32)))
+    }
     private var dark = true, still = false
     private var canvas: CAMetalLayer?
     private weak var page: UIViewController?
@@ -445,7 +465,8 @@ final class ParticleView: UIView {
         } else {
             canvas.frame = bounds
             // The plates' own resolution: the same soft grain, at a fixed cost.
-            canvas.drawableSize = CGSize(width: 720, height: (720 * bounds.height / bounds.width).rounded())
+            let width: CGFloat = miniature ? 96 : 720
+            canvas.drawableSize = CGSize(width: width, height: (width * bounds.height / bounds.width).rounded())
         }
         // The first frame arrives together with the page it belongs to.
         draw(withPage: true)
@@ -453,6 +474,7 @@ final class ParticleView: UIView {
 
     /// Returns whether the page this is drawn on is moving.
     func tick() -> Bool {
+        if miniature && field.time - drawn < 0.075 { return false }
         let moving = form == .filament && pin()
         if field.time - drawn > 0.015, isSeen, field.isTravelling || !under || !field.covers(self) { draw() }
         return moving
@@ -489,6 +511,7 @@ final class ParticleView: UIView {
         guard let drawable = canvas.nextDrawable(), let commands = renderer.queue.makeCommandBuffer() else { return }
         drawn = field.time
         renderer.draw(form, at: still ? 0 : field.time, section: still ? 0 : field.section, points: 2, dark: dark,
+                      formation: Self.formation(start: launchStart, now: CACurrentMediaTime()), miniature: miniature,
                       to: drawable.texture, with: commands)
         if withPage {
             commands.commit()
@@ -505,10 +528,16 @@ struct LiveParticles: UIViewRepresentable {
     let form: Afterglow.Form
     var under = false
     var still = false
+    var launchStart: CFTimeInterval?
+    var miniature = false
     @Environment(\.colorScheme) private var scheme
 
     func makeUIView(context: Context) -> ParticleView { ParticleView(form, under: under) }
-    func updateUIView(_ view: ParticleView, context: Context) { view.show(dark: scheme == .dark, still: still) }
+    func updateUIView(_ view: ParticleView, context: Context) {
+        view.launchStart = launchStart
+        view.miniature = miniature
+        view.show(dark: scheme == .dark, still: still)
+    }
 }
 
 /// The one ribbon of particles that runs behind every section, the same from page to page.
@@ -548,6 +577,7 @@ extension ParticleRenderer {
         float section, points, stream;
         packed_float3 low, mid, high, paper;
         float inverted;
+        float formation; uint sampleStep;
     };
     struct Body { float2 at; float power, tint; };
     /// Where a grain is on the canvas (-1...1 each way), how big in plate pixels, and its light.
@@ -599,6 +629,16 @@ extension ParticleRenderer {
             p = rr / 360 * float2(cos(a), sin(a));
             e *= .93 * min(1.0, 1.9*r) * saturate((rr - 184) / 33) * saturate((265 - rr) / 14);
             q = shade;
+            // Move each grain radially from its living sphere onto its own
+            // final orbit. Both endpoints use the same field time and seed.
+            if (f.formation < 1) {
+                float u = smoothstep(0.0, 1.0, f.formation);
+                float angle = a + .11 * sin(TAU * .5 * u) * (1 - saturate(r));
+                float radius = mix(.69 * r, rr / 360, u);
+                p = radius * float2(cos(angle), sin(angle));
+                e = mix(b.power * f.alpha * .89, e, u);
+                q = mix(.78 * shade + .22 * b.tint, shade, u);
+            }
             break;
         }
         case coach:
@@ -708,7 +748,8 @@ extension ParticleRenderer {
 
     vertex Dot grain(uint id [[vertex_id]], const device Grain *grains [[buffer(0)]], constant Frame &f [[buffer(1)]],
                      const device Fold *folds [[buffer(2)]], const device float2 *flow [[buffer(3)]]) {
-        Speck s = place(id, grains[id], f, folds, flow);
+        uint index = id * f.sampleStep;
+        Speck s = place(index, grains[index], f, folds, flow);
         float2 size = float2(f.width, f.height);
         // The tour measured from pixel corners; Metal samples their middles.
         float2 at = s.at + 1 / size;

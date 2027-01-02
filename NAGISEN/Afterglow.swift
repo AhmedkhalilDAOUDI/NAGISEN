@@ -12,7 +12,14 @@ struct Afterglow: View {
     @Environment(\.colorScheme) private var scheme
     private var still: Bool { reduceMotion || stillArtwork || exportsStill || field.renderer == nil }
 
-    init(_ form: Form) { self.form = form }
+    private let launchStart: CFTimeInterval?
+    private let miniature: Bool
+
+    init(_ form: Form, launchStart: CFTimeInterval? = nil, miniature: Bool = false) {
+        self.form = form
+        self.launchStart = launchStart
+        self.miniature = miniature
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -29,7 +36,7 @@ struct Afterglow: View {
                         .contrast(form == .surge ? 1.28 : 1)
                         .modifier(GlowInk(light: scheme == .light))
                 } else {
-                    LiveParticles(form: form)
+                    LiveParticles(form: form, launchStart: launchStart, miniature: miniature)
                 }
             }
             .frame(width: width, height: size)
