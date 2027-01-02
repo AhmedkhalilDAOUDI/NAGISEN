@@ -386,13 +386,8 @@ final class FeedService: ObservableObject {
             message = nil
             await refresh()
             return true
-        } catch let error as PostgrestError where error.code == "23514" {
-            // The database's username rule refused it.
-            message = String(localized: "Use 1 to 30 letters, numbers, periods or underscores.")
-        } catch let error as PostgrestError where error.code == "23505" {
-            message = String(localized: "That username is taken. Try another.")
         } catch {
-            message = Self.describe(error, doing: "save the username")
+            message = Self.describeUsername(error, doing: "save the username")
         }
         return false
     }
@@ -450,10 +445,7 @@ final class FeedService: ObservableObject {
                           special: specialBorder)
     }
 
-    func avatarURL(_ path: String?) -> URL? {
-        guard let client, let path else { return nil }
-        return try? client.storage.from(bucket).getPublicURL(path: path)
-    }
+    func avatarURL(_ path: String?) -> URL? { publicURL(path) }
 
     /// Saves a new username and bio. Usernames follow the same rules as at sign-up.
     func updateProfile(username raw: String, bio rawBio: String) async -> Bool {
@@ -479,13 +471,8 @@ final class FeedService: ObservableObject {
             message = nil
             await refresh()
             return true
-        } catch let error as PostgrestError where error.code == "23514" {
-            // The database's username rule refused it.
-            message = String(localized: "Use 1 to 30 letters, numbers, periods or underscores.")
-        } catch let error as PostgrestError where error.code == "23505" {
-            message = String(localized: "That username is taken. Try another.")
         } catch {
-            message = Self.describe(error, doing: "save your profile")
+            message = Self.describeUsername(error, doing: "save your profile")
         }
         return false
     }
@@ -959,6 +946,15 @@ final class FeedService: ObservableObject {
     }
 
     // MARK: - Errors
+
+    static func describeUsername(_ error: any Error, doing action: String) -> String? {
+        switch (error as? PostgrestError)?.code {
+        case "23514": // The database's username rule refused it.
+            String(localized: "Use 1 to 30 letters, numbers, periods or underscores.")
+        case "23505": String(localized: "That username is taken. Try another.")
+        default: describe(error, doing: action)
+        }
+    }
 
     /// Nil for a load that was cancelled (the screen left or refreshed); that isn't a failure to report.
     static func describe(_ error: any Error, doing action: String) -> String? {

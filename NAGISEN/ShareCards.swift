@@ -1,5 +1,3 @@
-import Photos
-import PhotosUI
 import SwiftUI
 
 /// A share card that can sit on one of your photos instead of the dark background.

@@ -599,31 +599,35 @@ final class NutritionStore: ObservableObject {
         }
     }
 
+    /// Everything the fallback copy and an export hold. Each encodes it in its own format.
+    private var savedData: SavedData {
+        SavedData(entries: entries, customFoods: customFoods, goals: goals,
+                  profile: profile, dietPreferences: dietPreferences,
+                  weights: weights, waterEntries: waterEntries,
+                  waterGoalML: waterGoalML,
+                  caffeineEntries: caffeineEntries,
+                  caffeineHalfLifeHours: caffeineHalfLifeHours,
+                  caffeineBedtimeHour: caffeineBedtimeHour,
+                  foodPrices: foodPrices,
+                  costFoods: costFoods,
+                  appearance: appearance,
+                  creatineTakenDays: creatineTakenDays,
+                  supplements: supplements, supplementDays: supplementDays, activities: activities,
+                  savedRoutes: savedRoutes, segments: segments, activityGoals: activityGoals,
+                  completedLoggingDays: completedLoggingDays, workouts: workouts,
+                  strengthRecords: strengthRecords,
+                  workoutSplit: workoutSplit,
+                  challengePlans: challengePlans, questSeenIDs: questSeenIDs, trophyNames: trophyNames,
+                  goalAdjustments: goalAdjustments, weekdayGoals: weekdayGoals,
+                  foodsToAvoid: foodsToAvoid, savedRecipes: savedRecipes,
+                  groceryStock: groceryStock, groceryPlan: groceryPlan,
+                  legacyStreak: legacyStreak,
+                  longestStreakRecorded: longestStreakRecorded,
+                  loseItImports: loseItImports)
+    }
+
     private func saveLegacyFallback() {
-        let saved = SavedData(entries: entries, customFoods: customFoods, goals: goals,
-                              profile: profile, dietPreferences: dietPreferences,
-                              weights: weights, waterEntries: waterEntries,
-                              waterGoalML: waterGoalML,
-                              caffeineEntries: caffeineEntries,
-                              caffeineHalfLifeHours: caffeineHalfLifeHours,
-                              caffeineBedtimeHour: caffeineBedtimeHour,
-                              foodPrices: foodPrices,
-                              costFoods: costFoods,
-                              appearance: appearance,
-                              creatineTakenDays: creatineTakenDays,
-                              supplements: supplements, supplementDays: supplementDays, activities: activities,
-                              savedRoutes: savedRoutes, segments: segments, activityGoals: activityGoals,
-                              completedLoggingDays: completedLoggingDays, workouts: workouts,
-                              strengthRecords: strengthRecords,
-                              workoutSplit: workoutSplit,
-                              challengePlans: challengePlans, questSeenIDs: questSeenIDs, trophyNames: trophyNames,
-                              goalAdjustments: goalAdjustments, weekdayGoals: weekdayGoals,
-                              foodsToAvoid: foodsToAvoid, savedRecipes: savedRecipes,
-                              groceryStock: groceryStock, groceryPlan: groceryPlan,
-                              legacyStreak: legacyStreak,
-                              longestStreakRecorded: longestStreakRecorded,
-                              loseItImports: loseItImports)
-        guard let data = try? JSONEncoder().encode(saved) else { return }
+        guard let data = try? JSONEncoder().encode(savedData) else { return }
         UserDefaults.standard.set(data, forKey: storageKey)
     }
 
@@ -715,33 +719,10 @@ final class NutritionStore: ObservableObject {
     }
 
     func exportJSON() -> Data? {
-        let saved = SavedData(entries: entries, customFoods: customFoods, goals: goals,
-                              profile: profile, dietPreferences: dietPreferences,
-                              weights: weights, waterEntries: waterEntries,
-                              waterGoalML: waterGoalML,
-                              caffeineEntries: caffeineEntries,
-                              caffeineHalfLifeHours: caffeineHalfLifeHours,
-                              caffeineBedtimeHour: caffeineBedtimeHour,
-                              foodPrices: foodPrices,
-                              costFoods: costFoods,
-                              appearance: appearance,
-                              creatineTakenDays: creatineTakenDays,
-                              supplements: supplements, supplementDays: supplementDays, activities: activities,
-                              savedRoutes: savedRoutes, segments: segments, activityGoals: activityGoals,
-                              completedLoggingDays: completedLoggingDays, workouts: workouts,
-                              strengthRecords: strengthRecords,
-                              workoutSplit: workoutSplit,
-                              challengePlans: challengePlans, questSeenIDs: questSeenIDs, trophyNames: trophyNames,
-                              goalAdjustments: goalAdjustments, weekdayGoals: weekdayGoals,
-                              foodsToAvoid: foodsToAvoid, savedRecipes: savedRecipes,
-                              groceryStock: groceryStock, groceryPlan: groceryPlan,
-                              legacyStreak: legacyStreak,
-                              longestStreakRecorded: longestStreakRecorded,
-                              loseItImports: loseItImports)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        guard let typed = try? encoder.encode(saved) else { return nil }
+        guard let typed = try? encoder.encode(savedData) else { return nil }
         return mergingPreservedBackupFields(into: typed)
     }
 
@@ -1043,11 +1024,6 @@ final class NutritionStore: ObservableObject {
                               today: .now,
                               calendar: .current,
                               recordedLongest: longestStreakRecorded)
-    }
-
-
-    func loggingStreak(asOf date: Date) -> Int {
-        streakSnapshot(asOf: date).activeStreak
     }
 
     /// v1 counted the confirmation day inside the achievement, so its "Done Logging" flag

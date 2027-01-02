@@ -1,9 +1,9 @@
-import { h, render, Fragment } from "preact";
-import { useState, useEffect, useMemo, useRef, useCallback } from "../vendor/hooks.js";
+import { h, render } from "preact";
+import { useState, useEffect, useRef, useCallback } from "../vendor/hooks.js";
 import htm from "../vendor/htm.js";
 
 export const html = htm.bind(h);
-export { render, Fragment, useState, useEffect, useMemo, useRef, useCallback };
+export { render, useState, useEffect, useRef, useCallback };
 
 /** "2026-10-31" for a date in the person's own time zone. */
 export function dayKey(date = new Date()) {
@@ -53,8 +53,6 @@ export function gramsIn(serving) {
   const m = String(serving || "").match(/(\d+(?:[.,]\d+)?)\s*(g|ml)\b/i);
   return m ? parseFloat(m[1].replace(",", ".")) : null;
 }
-
-export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 export const number = (text) => {
   const v = parseFloat(String(text).replace(",", "."));

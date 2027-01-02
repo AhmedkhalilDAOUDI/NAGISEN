@@ -34,6 +34,17 @@ final class FeedTests: XCTestCase {
                        "You're offline. Couldn't load the feed.")
     }
 
+    @MainActor
+    func testARefusedUsernameSaysWhyAndOtherErrorsKeepTheirWording() {
+        func text(_ error: any Error) -> String? { FeedService.describeUsername(error, doing: "save the username") }
+        XCTAssertEqual(text(PostgrestError(code: "23514", message: "check")),
+                       "Use 1 to 30 letters, numbers, periods or underscores.")
+        XCTAssertEqual(text(PostgrestError(code: "23505", message: "duplicate")), "That username is taken. Try another.")
+        XCTAssertEqual(text(PostgrestError(code: "42501", message: "denied")), "Couldn't save the username. denied")
+        XCTAssertEqual(text(URLError(.notConnectedToInternet)), "You're offline. Couldn't save the username.")
+        XCTAssertNil(text(CancellationError()))
+    }
+
     func testTheMediaFolderMatchesTheLowercaseIDTheStoragePolicyChecks() {
         let id = UUID(uuidString: "1B9D6BCD-BBFD-4B2D-9B5D-AB8DFBBD4BED")!
         XCTAssertEqual(FeedRules.mediaFolder(for: id), "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed")

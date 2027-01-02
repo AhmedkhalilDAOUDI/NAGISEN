@@ -14,7 +14,6 @@ final class ActivityRecorder: NSObject, ObservableObject, CLLocationManagerDeleg
     @Published private(set) var currentSpeed: Double?
     /// When the current stretch of recording began; moving time is everything before it plus now.
     @Published private(set) var stretchStart: Date?
-    @Published private(set) var lastLocation: CLLocation?
 
     private let manager = CLLocationManager()
     private var segment = 0
@@ -159,7 +158,6 @@ final class ActivityRecorder: NSObject, ObservableObject, CLLocationManagerDeleg
         guard RecordedActivity.accepts(location, after: previous, kind: activity.kind) else { return }
         activity.points.append(.init(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude,
                                      altitude: location.altitude, date: location.timestamp, segment: segment))
-        lastLocation = location
         if liveActivity == nil { updateLiveActivity() }
         let recent = activity.points.suffix(6).filter { $0.segment == segment }
         if let first = recent.first, let last = recent.last, last.date > first.date {

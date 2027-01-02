@@ -1,3 +1,4 @@
+import SQLite3
 import XCTest
 @testable import NAGISEN
 
@@ -55,6 +56,89 @@ final class BackupCompatibilityTests: XCTestCase {
         XCTAssertTrue(store.applyLegacyStreak(legacy()))
         XCTAssertEqual(store.longestStreakRecorded, 1563)
         XCTAssertEqual(store.streakSnapshot(asOf: .now).longestStreak, 1563)
+    }
+
+    // MARK: - Fallback copy
+
+    /// Spelled out on purpose: a collection left out of a save still compiles.
+    private static let collections: Set<String> = [
+        "entries", "customFoods", "goals", "profile", "dietPreferences", "weights", "waterEntries",
+        "waterGoalML", "caffeineEntries", "caffeineHalfLifeHours", "caffeineBedtimeHour", "foodPrices",
+        "costFoods", "appearance", "creatineTakenDays", "supplements", "supplementDays", "activities",
+        "savedRoutes", "segments", "activityGoals", "completedLoggingDays", "workouts", "strengthRecords",
+        "workoutSplit", "challengePlans", "questSeenIDs", "trophyNames", "goalAdjustments", "weekdayGoals",
+        "foodsToAvoid", "savedRecipes", "groceryStock", "groceryPlan", "legacyStreak",
+        "longestStreakRecorded", "loseItImports"
+    ]
+
+    /// When the database refuses a write, the whole diary goes to UserDefaults, and a launch that
+    /// finds no finished database starts from that copy.
+    func testFallbackCopyHoldsEveryCollectionAndTheNextLaunchReadsIt() throws {
+        let defaults = UserDefaults.standard
+        let key = "nagisen.nutrition.v1"
+        let previous = defaults.data(forKey: key)
+        let support = try XCTUnwrap(FileManager.default.urls(for: .applicationSupportDirectory,
+                                                             in: .userDomainMask).first)
+        var other: OpaquePointer?
+        defer {
+            sqlite3_exec(other, "ROLLBACK", nil, nil, nil)
+            sqlite3_close(other)
+            defaults.set(previous, forKey: key)
+        }
+        XCTAssertEqual(sqlite3_open(support.appendingPathComponent("NAGISEN/nutrition.sqlite").path, &other), SQLITE_OK)
+
+        let noon = Date(timeIntervalSince1970: 1_790_000_000)
+        XCTAssertTrue(store.applyLegacyStreak(legacy()))
+        store.workoutSplit = WorkoutSplitTemplate.boxingStrength.split
+        store.groceryPlan = GroceryPlan(createdAt: noon, days: [], stockSnapshot: [])
+        store.waterEntries = [WaterEntry(date: noon, milliliters: 250)]
+        defaults.removeObject(forKey: key)
+
+        XCTAssertEqual(sqlite3_exec(other, "BEGIN IMMEDIATE", nil, nil, nil), SQLITE_OK)
+        store.waterGoalML = 3100
+        XCTAssertEqual(sqlite3_exec(other, "ROLLBACK", nil, nil, nil), SQLITE_OK)
+
+        let data = try XCTUnwrap(defaults.data(forKey: key), "a refused write must be kept")
+        let kept = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let exported = try exportedObject()
+        XCTAssertEqual(Set(kept.keys), Self.collections)
+        XCTAssertEqual(Set(exported.keys), Self.collections.union(["schemaVersion"]))
+
+        func waterDate(_ object: [String: Any]) -> Any? {
+            (object["waterEntries"] as? [[String: Any]])?.first?["date"]
+        }
+        XCTAssertEqual(waterDate(kept) as? Double, noon.timeIntervalSinceReferenceDate)
+        XCTAssertEqual(waterDate(exported) as? String, "2026-09-21T14:13:20Z")
+
+        XCTAssertEqual(sqlite3_exec(other, "DELETE FROM records WHERE key = 'schemaReady'", nil, nil, nil), SQLITE_OK)
+        let relaunched = NutritionStore()
+        XCTAssertEqual(relaunched.waterGoalML, 3100, "only the fallback copy holds this value")
+        XCTAssertEqual(relaunched.waterEntries.first?.milliliters, 250)
+        XCTAssertEqual(relaunched.workoutSplit, WorkoutSplitTemplate.boxingStrength.split)
+        XCTAssertEqual(relaunched.groceryPlan?.createdAt, noon)
+        XCTAssertEqual(relaunched.legacyStreak?.count, 1563)
+    }
+
+    // MARK: - Apple Health import
+
+    func testHealthSamplesImportOnceWithoutDuplicatesOrBadValues() {
+        let noon = Date(timeIntervalSince1970: 1_790_000_000)
+        let nextDay = noon.addingTimeInterval(86_400)
+        let run = HealthWorkout(id: UUID(), name: "Running", date: noon, minutes: 30, calories: 300)
+        let scale = HealthWeightSample(id: UUID(), date: noon, kilograms: 90, source: "Scale")
+        XCTAssertTrue(store.importHealth(workouts: [run], weights: [scale]) == (1, 1))
+        XCTAssertTrue(store.importHealth(workouts: [run], weights: [scale]) == (0, 0), "the same samples again")
+
+        let sameRun = HealthWorkout(id: UUID(), name: "Running", date: noon.addingTimeInterval(4 * 60), minutes: 32, calories: nil)
+        let sameWeight = HealthWeightSample(id: UUID(), date: noon.addingTimeInterval(59 * 60), kilograms: 90.04, source: "Watch")
+        XCTAssertTrue(store.importHealth(workouts: [sameRun], weights: [sameWeight]) == (0, 0), "another device's copy")
+
+        let empty = HealthWorkout(id: UUID(), name: "Running", date: nextDay, minutes: 0, calories: nil)
+        let impossible = HealthWeightSample(id: UUID(), date: nextDay, kilograms: 501, source: "Scale")
+        XCTAssertTrue(store.importHealth(workouts: [empty], weights: [impossible]) == (0, 0), "unusable values")
+
+        XCTAssertEqual(store.workouts.map(\.healthSampleID), [run.id])
+        XCTAssertEqual(store.weights.map(\.healthSampleID), [scale.id])
     }
 
     // MARK: - Restore compatibility

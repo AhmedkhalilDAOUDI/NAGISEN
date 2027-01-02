@@ -78,35 +78,6 @@ p, li { color: var(--ink); }
 
 a { color: var(--accent-text); }
 
-.mark {
-  display: block;
-  width: 96px;
-  height: 96px;
-  border-radius: 22px;
-  margin-bottom: 36px;
-}
-
-.features {
-  list-style: none;
-  padding: 0;
-  margin: 28px 0 0;
-  border-top: 0.5px solid var(--line);
-}
-
-.features li {
-  padding: 18px 0;
-  border-bottom: 0.5px solid var(--line);
-}
-
-.features strong {
-  display: block;
-  font-family: ui-serif, "New York", Georgia, serif;
-  font-weight: 400;
-  font-size: 20px;
-}
-
-.features span { color: var(--muted); font-size: 15px; }
-
 .panel {
   background: var(--surface);
   border: 0.5px solid var(--line);

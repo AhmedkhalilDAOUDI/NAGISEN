@@ -1,6 +1,23 @@
 import XCTest
 @testable import NAGISEN
 
+/// Answers Open Food Facts itself, so no test reaches the network.
+private final class OpenFoodFactsStub: URLProtocol {
+    static var reply = (status: 200, body: "")
+    static var requests: [URLRequest] = []
+
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "world.openfoodfacts.org" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        Self.requests.append(request)
+        let response = HTTPURLResponse(url: request.url!, statusCode: Self.reply.status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(Self.reply.body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
 final class CaffeineAndCostTests: XCTestCase {
 
     private let calendar: Calendar = {
@@ -218,6 +235,65 @@ final class CaffeineAndCostTests: XCTestCase {
 
         plan.height = "16"
         XCTAssertNil(plan.goals, "an impossible height gives no target")
+    }
+
+    // MARK: - Barcode lookups
+
+    private func failure(_ lookup: () async throws -> Food) async -> FoodLookupError? {
+        do { _ = try await lookup(); return nil } catch { return error as? FoodLookupError }
+    }
+
+    func testBothBarcodeLookupsSendOneRequestAndFailTheSameWay() async throws {
+        URLProtocol.registerClass(OpenFoodFactsStub.self)
+        defer { URLProtocol.unregisterClass(OpenFoodFactsStub.self) }
+        let service = OpenFoodFactsService()
+        for lookup in [service.lookup(barcode:), service.lookupForPricing(barcode:)] {
+            OpenFoodFactsStub.requests = []
+            for barcode in ["1234567", "123456789012345", "no digits"] {
+                let refused = await failure { try await lookup(barcode) }
+                XCTAssertEqual(refused, .invalidBarcode)
+            }
+            XCTAssertTrue(OpenFoodFactsStub.requests.isEmpty, "a wrong barcode is never sent")
+
+            OpenFoodFactsStub.reply = (200, #"{"status": 0}"#)
+            let unlisted = await failure { try await lookup("3017620422003") }
+            XCTAssertEqual(unlisted, .notFound)
+            OpenFoodFactsStub.reply = (500, "")
+            let down = await failure { try await lookup("3017620422003") }
+            XCTAssertEqual(down, .serverUnavailable)
+
+            OpenFoodFactsStub.requests = []
+            OpenFoodFactsStub.reply = (200, #"""
+            {"status": 1, "product": {"product_name": "Chili paste", "brands": "House", "serving_size": "20 g",
+             "quantity": "380 g", "nutriments": {"energy-kcal_100g": 50, "proteins_100g": 2, "fat_100g": 1}}}
+            """#)
+            let food = try await lookup("3017-6204 22003")
+            XCTAssertEqual(food.name, "Chili paste")
+            XCTAssertEqual(food.brand, "House")
+            XCTAssertEqual(food.serving, "20 g")
+            XCTAssertEqual(food.calories, 10)
+            XCTAssertEqual(food.packageQuantity, "380 g")
+            XCTAssertEqual(food.missingMacros, ["carbs"])
+            XCTAssertEqual(OpenFoodFactsStub.requests.map { $0.url?.absoluteString },
+                           ["https://world.openfoodfacts.org/api/v2/product/3017620422003.json?fields=code,product_name,brands,serving_size,quantity,nutriments"])
+            XCTAssertEqual(OpenFoodFactsStub.requests.first?.value(forHTTPHeaderField: "User-Agent"),
+                           "NAGISEN/0.15.0 (iOS prototype; com.nagisen.app)")
+        }
+    }
+
+    func testOnlyPricingAcceptsAProductWithoutNutrition() async throws {
+        URLProtocol.registerClass(OpenFoodFactsStub.self)
+        defer { URLProtocol.unregisterClass(OpenFoodFactsStub.self) }
+        let service = OpenFoodFactsService()
+        OpenFoodFactsStub.reply = (200, #"{"status": 1, "product": {"quantity": "380 g"}}"#)
+        let refused = await failure { try await service.lookup(barcode: "3017-6204 22003") }
+        XCTAssertEqual(refused, .missingNutrition)
+
+        let food = try await service.lookupForPricing(barcode: "3017-6204 22003")
+        XCTAssertEqual(food.name, "Product 3017620422003")
+        XCTAssertEqual(food.barcode, "3017620422003", "the reply has no code, so this is the cleaned one")
+        XCTAssertEqual(food.packageQuantity, "380 g")
+        XCTAssertEqual(food.missingMacros, ["calories", "protein", "carbs", "fat"])
     }
 
     func testPricesUseTheCountrysCurrency() {

@@ -66,16 +66,7 @@ struct OpenFoodFactsService {
     }
 
     func lookup(barcode: String) async throws -> Food {
-        let cleaned = barcode.filter(\.isNumber)
-        guard (8...14).contains(cleaned.count) else { throw FoodLookupError.invalidBarcode }
-        guard var url = URLComponents(string: "https://world.openfoodfacts.org/api/v2/product/\(cleaned).json") else {
-            throw FoodLookupError.serverUnavailable
-        }
-        url.queryItems = [URLQueryItem(name: "fields", value: "code,product_name,brands,serving_size,quantity,nutriments")]
-        guard let requestURL = url.url else { throw FoodLookupError.serverUnavailable }
-        let data = try await fetch(requestURL)
-        let response = try JSONDecoder().decode(ProductResponse.self, from: data)
-        guard response.status == 1, let product = response.product else { throw FoodLookupError.notFound }
+        let product = try await fetchProduct(barcode.filter(\.isNumber))
         guard let food = product.asFood() else { throw FoodLookupError.missingNutrition }
         return food
     }
@@ -83,15 +74,7 @@ struct OpenFoodFactsService {
     /// Price lookup needs product identity and package size even when nutrition is absent.
     func lookupForPricing(barcode: String) async throws -> Food {
         let cleaned = barcode.filter(\.isNumber)
-        guard (8...14).contains(cleaned.count) else { throw FoodLookupError.invalidBarcode }
-        guard var url = URLComponents(string: "https://world.openfoodfacts.org/api/v2/product/\(cleaned).json") else {
-            throw FoodLookupError.serverUnavailable
-        }
-        url.queryItems = [URLQueryItem(name: "fields", value: "code,product_name,brands,serving_size,quantity,nutriments")]
-        guard let requestURL = url.url else { throw FoodLookupError.serverUnavailable }
-        let data = try await fetch(requestURL)
-        let response = try JSONDecoder().decode(ProductResponse.self, from: data)
-        guard response.status == 1, let product = response.product else { throw FoodLookupError.notFound }
+        let product = try await fetchProduct(cleaned)
         if let food = product.asFood() { return food }
         let listedName = product.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let brand = product.brands?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -101,6 +84,20 @@ struct OpenFoodFactsService {
                     calories: 0, protein: 0, carbs: 0, fat: 0,
                     barcode: cleaned, packageQuantity: product.quantity,
                     source: "Open Food Facts", missingMacros: ["calories", "protein", "carbs", "fat"])
+    }
+
+    /// `digits` is the barcode without spaces or separators.
+    private func fetchProduct(_ digits: String) async throws -> OpenFoodFactsProduct {
+        guard (8...14).contains(digits.count) else { throw FoodLookupError.invalidBarcode }
+        guard var url = URLComponents(string: "https://world.openfoodfacts.org/api/v2/product/\(digits).json") else {
+            throw FoodLookupError.serverUnavailable
+        }
+        url.queryItems = [URLQueryItem(name: "fields", value: "code,product_name,brands,serving_size,quantity,nutriments")]
+        guard let requestURL = url.url else { throw FoodLookupError.serverUnavailable }
+        let data = try await fetch(requestURL)
+        let response = try JSONDecoder().decode(ProductResponse.self, from: data)
+        guard response.status == 1, let product = response.product else { throw FoodLookupError.notFound }
+        return product
     }
 
     private func fetch(_ url: URL) async throws -> Data {

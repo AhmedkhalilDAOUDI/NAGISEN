@@ -290,7 +290,6 @@ struct RouteShape: Shape {
 struct ActivityDetailView: View {
     @EnvironmentObject private var store: NutritionStore
     @EnvironmentObject private var health: HealthManager
-    @EnvironmentObject private var feed: FeedService
     @Environment(\.dismiss) private var dismiss
     let activity: RecordedActivity
     @State private var heartRate: Int?

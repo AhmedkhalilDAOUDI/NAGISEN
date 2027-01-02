@@ -79,21 +79,6 @@ private struct Recipe {
 }
 
 private enum DietPlanEngine {
-    static func direction(_ preference: DietDirection, weight: Double, target: Double?) -> DietDirection {
-        guard preference == .automatic else { return preference }
-        guard let target else { return .maintain }
-        if target < weight - 0.5 { return .lose }
-        if target > weight + 0.5 { return .gain }
-        return .maintain
-    }
-
-    static func calories(weight: Double, height: Double, age: Int,
-                         equation: EnergyEquation, activity: DietActivity,
-                         direction: DietDirection) -> Int {
-        EnergyMath.dailyCalories(weight: weight, height: height, age: age, equation: equation,
-                                 activity: activity, direction: direction)
-    }
-
     static func day(style: DietStyle, index: Int, targetCalories: Int, avoiding: [String]) -> PlanDay? {
         let recipes = menu(for: style)
         let picks = recipes.enumerated().compactMap { mealIndex, options -> Recipe? in
