@@ -636,7 +636,7 @@ struct RouteCard: PhotoCard {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 8) {
-                Circle().fill(Theme.accent).frame(width: 8, height: 8)
+                LivingOrbMark(slot: 8)
                 Text("NAGISEN").font(.system(size: 13, weight: .semibold)).nagisenTracking(4)
                 Spacer()
                 if !hidden.contains(CardLayout.kickerField) {

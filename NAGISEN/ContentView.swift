@@ -655,9 +655,7 @@ private struct HomeView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(spacing: 5) {
                         HStack(spacing: 8) {
-                            Afterglow(.ring, miniature: true)
-                                .frame(width: 16, height: 16)
-                                .frame(width: 10, height: 10)
+                            LivingOrbMark(slot: 10)
                             Text("NAGISEN").font(.caption.weight(.semibold)).nagisenTracking(3)
                             Spacer()
                             HStack(spacing: -5) {
@@ -2105,8 +2103,7 @@ struct NagisenPageHeading: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                // One brand color for every section, matching the dot beside NAGISEN on Dashboard.
-                Circle().fill(Theme.red).frame(width: 9, height: 9)
+                LivingOrbMark(slot: 9)
                 Text(ui: kicker).textCase(.uppercase)
                     .font(.caption2.weight(.semibold)).nagisenTracking(2.5)
                     .foregroundStyle(Theme.muted)

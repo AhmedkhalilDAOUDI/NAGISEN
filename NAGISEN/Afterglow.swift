@@ -86,6 +86,19 @@ private struct GlowInk: ViewModifier {
     }
 }
 
+/// Keep the dashboard grain size and color treatment in every wordmark.
+/// A small layout slot preserves the original baseline and label spacing.
+struct LivingOrbMark: View {
+    var size: CGFloat = 16
+    var slot: CGFloat? = nil
+
+    var body: some View {
+        Afterglow(.ring, miniature: size <= 22)
+            .frame(width: size, height: size)
+            .frame(width: slot ?? size, height: slot ?? size)
+    }
+}
+
 struct GlowButton: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("nagisen.stillArtwork") private var still = false

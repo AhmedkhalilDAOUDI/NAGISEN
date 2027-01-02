@@ -421,7 +421,7 @@ struct WorkoutMusicView: View {
                                         if trophy.earned { activeAward = trophy }
                                     } label: {
                                     VStack(spacing: 7) {
-                                        JapaneseTrophySeal(symbol: trophy.symbol, earned: trophy.earned, size: 60)
+                                        OrbTrophySeal(symbol: trophy.symbol, earned: trophy.earned, size: 60)
                                         Text(trophy.title).font(.caption.weight(.semibold)).lineLimit(1)
                                         Text(trophy.subtitle).font(.caption2).foregroundStyle(Theme.muted)
                                             .lineLimit(2).multilineTextAlignment(.center)
@@ -580,7 +580,6 @@ private struct TrophyCelebrationView: View {
     let trophy: Trophy
     let onDismiss: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var horizon = false
     @State private var risen = false
     @State private var named = false
     @State private var sharing = false
@@ -588,25 +587,14 @@ private struct TrophyCelebrationView: View {
 
     var body: some View {
         VStack(spacing: 22) {
-            // The logo's sunrise, with the trophy as the sun.
             ZStack {
-                ZStack {
-                    Circle().fill(Theme.red)
-                    Image(systemName: trophy.symbol)
-                        .font(.system(size: 34, weight: .light))
-                        .foregroundStyle(.white)
-                }
-                .frame(width: 96, height: 96)
-                .offset(y: risen ? -20 : 90)
-                .frame(width: 180, height: 170)
-                .mask(alignment: .top) { Rectangle().frame(height: 138) }
-                VStack(spacing: 9) {
-                    Capsule().frame(width: horizon ? 150 : 0, height: 2.5)
-                    Capsule().frame(width: horizon ? 90 : 0, height: 1.5)
-                }
-                .foregroundStyle(Theme.ink)
-                .offset(y: 58)
+                LivingOrbMark(size: 150)
+                Image(systemName: trophy.symbol)
+                    .font(.system(size: 34, weight: .light))
+                    .foregroundStyle(Theme.ink)
             }
+            .opacity(risen ? 1 : 0)
+            .offset(y: risen ? 0 : 16)
             .frame(width: 180, height: 170)
             .padding(.top, 24)
             .accessibilityHidden(true)
@@ -646,11 +634,10 @@ private struct TrophyCelebrationView: View {
         .padding(.horizontal, 16)
         .task {
             if reduceMotion {
-                horizon = true; risen = true; named = true
+                risen = true; named = true
                 playCelebration()
                 return
             }
-            withAnimation(.easeOut(duration: 0.6)) { horizon = true }
             try? await Task.sleep(for: .seconds(0.3))
             playCelebration()
             withAnimation(.spring(response: 0.9, dampingFraction: 0.75)) { risen = true }
@@ -779,35 +766,26 @@ private struct WorkoutSplitEditorView: View {
     }
 }
 
-/// A trophy drawn like the logo: the sun over its two horizon lines, carrying the trophy's symbol.
-private struct JapaneseTrophySeal: View {
+/// Repeated seals use the resting Orb so a trophy grid needs no extra renderers.
+private struct OrbTrophySeal: View {
     let symbol: String
     let earned: Bool
     let size: CGFloat
 
     var body: some View {
-        VStack(spacing: size * 0.09) {
-            ZStack {
-                if earned {
-                    Circle().fill(Theme.red)
-                } else {
-                    Circle().strokeBorder(Theme.line, lineWidth: max(1, size * 0.02))
-                }
-                Image(systemName: symbol)
-                    .font(.system(size: size * 0.26, weight: .light))
-                    .foregroundStyle(earned ? .white : Theme.muted)
-            }
-            .frame(width: size * 0.62, height: size * 0.62)
-            VStack(spacing: size * 0.06) {
-                Capsule().frame(width: size * 0.9, height: max(1.5, size * 0.035))
-                Capsule().frame(width: size * 0.55, height: max(1, size * 0.022))
-            }
-            .foregroundStyle(earned ? Theme.ink : Theme.line)
+        ZStack {
+            LivingOrbMark(size: size)
+                .environment(\.exportsStill, true)
+                .saturation(earned ? 1 : 0)
+                .opacity(earned ? 1 : 0.45)
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.26, weight: .light))
+                .foregroundStyle(earned ? Theme.ink : Theme.muted)
         }
-        .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
 }
+
 enum BodybuildingExerciseCatalog {
     static let groups: [(String, [String])] = [
         ("Chest & shoulders", ["Bench press", "Incline dumbbell press", "Cable fly", "Overhead press", "Lateral raise"]),

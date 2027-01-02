@@ -239,7 +239,7 @@ struct OnboardingView: View {
 
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 22) {
-            LogoMark().frame(width: 72, height: 72)
+            LivingOrbMark(size: 72)
             Text("NAGISEN")
                 .font(.caption.weight(.semibold)).nagisenTracking(6)
                 .foregroundStyle(Theme.muted)
@@ -412,25 +412,5 @@ struct OnboardingView: View {
         } else {
             withAnimation(.smooth(duration: 0.35)) { step += 1 }
         }
-    }
-}
-
-/// The logo's mark: the sun over its two horizon lines.
-private struct LogoMark: View {
-    var body: some View {
-        GeometryReader { geometry in
-            let size = geometry.size.width
-            VStack(spacing: size * 0.09) {
-                // The sun's burgundy from the app icon, as in the launch intro.
-                Circle().fill(Color(red: 0x8B / 255, green: 0x2B / 255, blue: 0x49 / 255)).frame(width: size * 0.62, height: size * 0.62)
-                VStack(spacing: size * 0.06) {
-                    Capsule().frame(width: size * 0.9, height: max(1.5, size * 0.035))
-                    Capsule().frame(width: size * 0.55, height: max(1, size * 0.022))
-                }
-                .foregroundStyle(Theme.ink)
-            }
-            .frame(width: size, height: size)
-        }
-        .accessibilityHidden(true)
     }
 }

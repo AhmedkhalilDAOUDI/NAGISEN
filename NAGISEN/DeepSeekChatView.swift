@@ -465,7 +465,7 @@ struct DeepSeekChatView: View {
     private func coachMessage(_ message: CoachMessage) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Circle().fill(Theme.red).frame(width: 6, height: 6)
+                LivingOrbMark(size: 14, slot: 6).environment(\.exportsStill, true)
                 Text("NAGISEN").font(.caption2.weight(.semibold)).nagisenTracking(2)
             }
             .foregroundStyle(Theme.muted)

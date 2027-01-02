@@ -233,7 +233,7 @@ struct ShareCard: PhotoCard {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 8) {
-                NagisenMark(ink: Theme.ink, accent: Theme.accent).frame(width: 22, height: 22)
+                LivingOrbMark(size: 22)
                 Text("NAGISEN").font(.system(size: 13, weight: .semibold)).nagisenTracking(4)
                 Spacer()
                 if shows(CardLayout.kickerField) {
