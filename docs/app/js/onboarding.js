@@ -49,7 +49,7 @@ export function Onboarding() {
   const pages = [
     html`
       <div class="stack" style="gap:22px;margin-top:auto">
-        <div class="mark"><div class="sun" /><div class="l1" /><div class="l2" /></div>
+        <div class="mark orb" aria-hidden="true" />
         <div class="kicker" style="letter-spacing:0.5em">NAGISEN</div>
         <h1 class="serif" style="font-size:38px;margin:0">Let's make it yours.</h1>
         <p class="muted" style="margin:0">Six short questions, so your daily targets fit your body and your goal. You start with a clean slate: nothing logged, nothing borrowed.</p>

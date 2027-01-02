@@ -98,11 +98,10 @@ export function Workouts() {
         ${TROPHIES.map(([name, earned]) => {
           const on = earned(s);
           return html`<div class="stack center" style="gap:6px;align-items:center;opacity:${on ? 1 : 0.55}">
-            <div class="mark" style="width:54px;height:54px;gap:4px">
-              <div class="sun" style=${`width:34px;height:34px;display:grid;place-items:center;${on ? "" : "background:none;border:0.75px solid var(--line)"}`}>
-                <${Icon} name="trophy" size="sm" cls=${on ? "" : "muted"} /></div>
-              <div class="l1" style=${`width:48px;height:2px;${on ? "" : "background:var(--line)"}`} />
-              <div class="l2" style=${`width:30px;height:1.2px;${on ? "" : "background:var(--line)"}`} /></div>
+            <div class="mark trophy" aria-hidden="true">
+              <div class="orb" />
+              <${Icon} name="trophy" size="sm" cls=${on ? "" : "muted"} />
+            </div>
             <div class="caption" style="line-height:1.2">${name}</div></div>`;
         })}
       </div>

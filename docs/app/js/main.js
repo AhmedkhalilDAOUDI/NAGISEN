@@ -32,8 +32,7 @@ function useTheme(appearance) {
 const Intro = () => html`
   <div class="intro" aria-hidden="true">
     <div class="mark">
-      <div class="sunbox"><div class="sun" /></div>
-      <div class="l1" /><div class="l2" />
+      <div class="orb" />
       <div class="name">NAGISEN</div>
     </div>
   </div>`;
